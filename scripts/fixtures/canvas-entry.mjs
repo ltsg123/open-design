@@ -123,7 +123,7 @@ export async function testEntry({ open, tool, ui, size }) {
     const end = { x:start.x+60, y:start.y+38 };
     const active = "document.querySelector('.canvas-viewport').hasAttribute('data-canvas-gesture')";
     await ui.waitFor(`document.elementFromPoint(${start.x},${start.y}) === ${surface} && !${active}`);
-    await ui.mouse('mouseMoved', start);
+    await ui.send('Input.dispatchMouseEvent', { type:'mouseMoved', ...start, buttons:0 });
     await ui.mouse('mousePressed', start);
     try {
       // The hit is inside a sandboxed frame. Check that its pointerdown

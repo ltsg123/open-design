@@ -42,6 +42,25 @@ async function verify() {
   const initialStyles = nodes.map((node) => node.getAttribute('style'));
   const followingRect = following.getBoundingClientRect();
 
+  // Exercise the compositor path where Chrome hits the iframe host itself.
+  // Pick bare paper explicitly so hitting a child element cannot pass this test.
+  const paperX = 2, paperY = 2;
+  check([document.body, document.documentElement].includes(document.elementFromPoint(paperX,paperY)), 'bare paper fixture');
+  const hostDrag = (phase, dx = 0) => response('event', () =>
+    window.postMessage({ dc:loadId, type:'inspectDrag', phase, pointer:7, x:paperX+dx, y:paperY }, '*'));
+  window.postMessage({ dc:loadId, type:'boardDrag', enabled:true }, '*');
+  for (const end of ['commit', 'cancel']) {
+    const down = await hostDrag('start');
+    const move = await hostDrag('move', 60);
+    const up = await hostDrag(end, 60);
+    check(down.kind === 'pointerdown' && move.kind === 'pointermove' &&
+      up.kind === (end === 'commit' ? 'pointerup' : 'pointercancel'), 'host press on blank paper routes to the board');
+    check(down.pointerId !== 7 && up.pointerId === down.pointerId && move.pointerId === down.pointerId,
+      'native and relayed pointer streams stay distinct');
+    check(move.clientX - down.clientX === 60 && move.buttons === 1 && up.buttons === 0, 'drag distance and release state');
+  }
+  window.postMessage({ dc:loadId, type:'boardDrag', enabled:false }, '*');
+
   for (let i = 0; i < 2; i++) {
     const { info } = await click(first);
     check(!first.isContentEditable && !info.editingText, 'single and repeated clicks select the text element');

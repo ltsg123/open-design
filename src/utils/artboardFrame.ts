@@ -344,6 +344,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
   let editing: HTMLElement | null = null;
   let restoring = false;
   let boardDragEnabled = false;
+  let hostBoardPointer: number | null = null;
   let boardPress: { pointer: number; x: number; y: number; moved: boolean } | null = null;
   let pressedSelection: CanvasNode | null = null;
   root.setAttribute('data-dc-mode', mode);
@@ -1940,10 +1941,15 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
       if (d.phase === 'start') {
         finishElementDrag(false);
         suppressDragClick = false;
+        hostBoardPointer = null;
         const target = document.elementFromPoint(d.x, d.y);
         const hit = pick(target);
         if (hit) {
           startElementDrag(hit, d.pointer, d.x, d.y);
+        } else if (target && boardDragEnabled) {
+          // After a zoom Chrome can deliver the press to the iframe tag.
+          // The host holds capture, but only the child can identify bare paper.
+          hostBoardPointer = d.pointer;
         }
       } else if (elementDrag?.pointer === d.pointer) {
         if (d.phase !== 'cancel') {
@@ -1952,6 +1958,18 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
         if (d.phase !== 'move') {
           finishElementDrag(d.phase === 'commit' && (d.x !== elementDrag.x || d.y !== elementDrag.y));
         }
+      }
+      if (hostBoardPointer === d.pointer) {
+        const kind = d.phase === 'start' ? 'pointerdown' : d.phase === 'move' ? 'pointermove'
+          : d.phase === 'commit' ? 'pointerup' : 'pointercancel';
+        // Use a separate id so native host moves aren't processed twice.
+        // Host coordinates are relative to the fixed frame origin at press.
+        forward(kind, new PointerEvent(kind, {
+          pointerId: -2 - d.pointer, pointerType: 'mouse', button: 0,
+          buttons: kind === 'pointerdown' || kind === 'pointermove' ? 1 : 0,
+          clientX: d.x, clientY: d.y, screenX: d.x, screenY: d.y,
+        }));
+        if (kind === 'pointerup' || kind === 'pointercancel') hostBoardPointer = null;
       }
     }
     else if (d.type === 'settleEdits') post('editsSettled', { request: d.request });
