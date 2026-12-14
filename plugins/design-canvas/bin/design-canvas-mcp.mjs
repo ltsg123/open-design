@@ -33808,7 +33808,7 @@ var require_websocket_server = __commonJS({
 });
 
 // package.json
-var version = "1.3.12";
+var version = "1.3.13";
 var package_default = {
   name: "open-design",
   private: true,
@@ -44022,6 +44022,7 @@ function createCanvasState(dataDir) {
 
 // server/canvasTools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 // src/utils/stickyColors.ts
 var stickyPalette = [
@@ -46293,19 +46294,19 @@ var MAX_ARTBOARDS_PER_CALL = 6;
 var MAX_NOTES_PER_CALL = 6;
 var tweakControlSchema = {
   type: "object",
-  description: 'One design lever. CSS reads it as var(--<key>); enum/boolean also set data-<key> on <body> (e.g. body[data-theme="dark"]).',
+  description: "Optional control that writes a CSS variable --<key>. Enum and boolean controls also set data-<key> on <body>.",
   properties: {
-    key: { type: "string", description: 'kebab-case, e.g. "accent", "density", "theme"' },
+    key: { type: "string", description: "Unique kebab-case key" },
     label: { type: "string", description: "Short label shown in the Tweaks panel" },
     editor: { type: "string", enum: TWEAK_EDITORS },
     default: {
       type: "string",
-      description: 'Default value as text: "#D97757", "12", "1.0", "true", or one of options'
+      description: "Initial value as text. Match the existing design value."
     },
     options: {
       type: "array",
       items: { type: "string" },
-      description: "enum: the allowed values. color: 3\u20134 hex swatches (optional)."
+      description: "Allowed enum values or optional color swatches."
     },
     min: { type: "number" },
     max: { type: "number" },
@@ -46318,26 +46319,26 @@ var tweakControlSchema = {
 var artboardInputSchema = {
   type: "object",
   properties: {
-    title: { type: "string", description: 'Name strip shown above the frame, e.g. "A \xB7 Warm editorial"' },
-    fileName: { type: "string", description: 'e.g. "home-editorial.html" (made unique if taken)' },
+    title: { type: "string", description: "Name shown above the frame." },
+    fileName: { type: "string", description: "HTML file name (made unique if taken)." },
     html: {
       type: "string",
-      description: "One complete, self-contained HTML document. CSS in <style>. No external resources except a Google Fonts css2 <link>."
+      description: "One HTML document. Embed the original styles and assets for offline display. Report unavailable resources without substituting artwork."
     },
     kind: {
       type: "string",
       enum: ["page", "fixed"],
-      description: '"page": fluid web page / dashboard laid out at width (default for desktop). "fixed": device screen, poster, social image.'
+      description: "Frame type. Defaults to page for desktop and fixed for mobile or tablet."
     },
     device: {
       type: "string",
       enum: ["desktop", "tablet", "mobile"],
       description: "Size preset: desktop 1440\xD71024, tablet 834\xD71194, mobile 390\xD7844."
     },
-    width: { type: "number", description: "Frame width in px (overrides device)" },
-    height: { type: "number", description: "Frame height in px. For a page: its full height at this width, never clipped." },
+    width: { type: "number", description: "Original viewport width in px, 200\u20134000. Overrides device." },
+    height: { type: "number", description: "Original viewport height in px, 200\u201312000. Overrides device." },
     recommended: { type: "boolean" },
-    tweaks: { type: "array", maxItems: 12, items: tweakControlSchema }
+    tweaks: { type: "array", maxItems: 12, items: tweakControlSchema, description: "Only for requested interactive controls. Omit to keep the HTML unchanged." }
   },
   required: ["title", "html"]
 };
@@ -46361,11 +46362,11 @@ var TOOL_DEFINITIONS = [
   {
     name: "open_design_canvas",
     title: "Open Design",
-    description: "Open the live Open Design editor in the desktop chat side panel. Call it once at the start of a design task; afterwards every write refreshes the open canvas automatically.",
+    description: "Open or resume the Open Design side panel when the user requests a canvas. Reuse the returned projectId for work on that canvas. Writes refresh the view automatically.",
     inputSchema: {
       type: "object",
       properties: {
-        projectId: { type: "string", description: "Canvas to show. Pass the projectId returned in this chat to reopen it. Omit when starting a design in a new chat." },
+        projectId: { type: "string", description: "Saved canvas to reopen. Omit for the current conversation\u2019s canvas." },
         focusArtboardId: { type: "string", description: "Artboard to pan to." },
         openInBrowser: { type: "boolean", description: "Set true only in a terminal session when the person requests a browser canvas." }
       }
@@ -46376,7 +46377,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "create_artboards",
     title: "Create artboards",
-    description: "Add 1\u20136 artboards side by side in a new row of the canvas (optionally under a section title, with short sticky notes below). For exploration, send 2\u20134 genuinely different directions in one call.",
+    description: "Display the requested HTML artboards in Open Design, preserving the design and its dimensions. Each call adds a row of up to six boards.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46410,7 +46411,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "update_artboard",
     title: "Update artboard",
-    description: "Change one artboard: replace its HTML (needs baseVersion = the htmlVersion you read), rename it, resize it, redefine its tweaks or set tweak values.",
+    description: "Apply only requested changes to one Open Design artboard. Preserve the rest of the design and manual edits. HTML replacement requires baseVersion from read_artboard.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46456,7 +46457,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "get_canvas_feedback",
     title: "Get canvas feedback",
-    description: 'What the person is doing on the canvas: what they have selected right now, their open comments, which artboards they edited by hand, tweak values, and sticky notes. Call it when they say "this", "the selected one", or mention comments.',
+    description: "Read the current selection, open comments, manual edit status, tweak values and sticky notes for an Open Design canvas.",
     inputSchema: { type: "object", properties: { projectId: { type: "string" } } },
     annotations: READ_ONLY
   },
@@ -46657,13 +46658,16 @@ function parseTweakControls(raw, where) {
 function externalResourceWarnings(html) {
   const warnings = [];
   const scriptSrc = html.match(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi);
-  if (scriptSrc) warnings.push(`<script src> is not loaded (${scriptSrc.length}\xD7): inline the script or drop the library`);
+  if (scriptSrc) warnings.push(`<script src> is not loaded (${scriptSrc.length}\xD7)`);
   const links = Array.from(html.matchAll(/<link\b[^>]*rel\s*=\s*["']?stylesheet[^>]*>/gi)).map((m) => m[0]);
   const badLinks = links.filter((l) => !/fonts\.googleapis\.com\/css2?/i.test(l));
-  if (badLinks.length) warnings.push(`stylesheet <link> other than Google Fonts is not loaded (${badLinks.length}\xD7): put the CSS in <style>`);
+  if (badLinks.length) warnings.push(`stylesheet <link> other than Google Fonts is not loaded (${badLinks.length}\xD7)`);
   const imports = Array.from(html.matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/gi)).map((m) => m[1]);
-  if (imports.some((u) => !/fonts\.googleapis\.com/i.test(u))) warnings.push("@import of non-Google-Fonts CSS is not loaded: inline it");
-  if (/<img\b[^>]*\bsrc\s*=\s*["']?https?:/i.test(html)) warnings.push("remote <img> URLs are blocked: use inline SVG or a labelled placeholder");
+  if (imports.some((u) => !/fonts\.googleapis\.com/i.test(u))) warnings.push("@import of non-Google-Fonts CSS is not loaded");
+  if (/<img\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(html)) warnings.push("Remote <img> URLs are blocked in the canvas preview");
+  if (/\burl\(\s*["']?(?:https?:)?\/\/(?!fonts\.(?:gstatic|googleapis)\.com\/)/i.test(html)) {
+    warnings.push("Remote CSS assets may be blocked in the canvas preview");
+  }
   if (/<iframe\b/i.test(html)) warnings.push("<iframe> does not render on the canvas");
   return warnings;
 }
@@ -46916,8 +46920,10 @@ ${ab.html}`,
       const parsed = parseTweakControls(args.tweaks, "update_artboard");
       if (parsed.errors.length) return fail(`Not saved. Fix:
 - ${parsed.errors.join("\n- ")}`);
-      const controls = parsed.controls ?? ab.tweakControls ?? [];
-      const values = parsed.controls ? resolveTweakValues(controls, ab.tweaks) : { ...ab.tweaks };
+      const needsBlock = html !== void 0 && !EDITMODE_REGEX.test(html);
+      const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) && ab.originalHtml === buildStarterArtboardHtml("Main");
+      const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
+      const values = replacingSample || parsed.controls ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
       const valueErrors = [];
       for (const pair of Array.isArray(args.tweakValues) ? args.tweakValues : []) {
         const control = controls.find((c) => c.key === pair.key);
@@ -46932,7 +46938,9 @@ ${ab.html}`,
       }
       if (valueErrors.length) return fail(`Not saved. Fix:
 - ${valueErrors.join("\n- ")}`);
-      const nextHtml = syncTweaksIntoHtml(html ?? ab.html, controls, values);
+      const updateTweaks = parsed.controls !== void 0 || Array.isArray(args.tweakValues) && args.tweakValues.length > 0;
+      const source = html ?? ab.html;
+      const nextHtml = needsBlock || updateTweaks ? syncTweaksIntoHtml(source, controls, values) : source;
       const next = {
         ...ab,
         title: str(args.title) || ab.title,
@@ -47380,27 +47388,6 @@ function createBrowserBridge(opts) {
   return { ensure };
 }
 
-// server/instructions.ts
-var SERVER_INSTRUCTIONS = `Open Design puts live HTML artboards on a shared pan/zoom canvas the person sees beside the chat (or in a browser tab). Use it for any web page, app screen, dashboard, poster or UI mockup instead of pasting HTML into the chat.
-
-Workflow
-1. Before the first build, if the brief leaves two or more result-changing decisions open (who it is for, the main job of the screen, the look, what to reuse), ask once: at most 4 short questions with concrete options. Otherwise decide and state your assumptions in one line. Never ask twice.
-2. Start a fresh design by calling open_design_canvas once. Keep its returned projectId in this conversation and pass it to subsequent reads and writes. To continue an existing design, open that specific projectId. On Codex desktop, use the registered plugin tool so Codex can mount the editor beside the chat. If that tool is unavailable after installation, ask the person to open a new chat. A standalone MCP process or exported HTML cannot present the embedded editor. Leave panel presentation to the host; do not open a second tab or paste a browser URL into the conversation unless the person explicitly asks for the link.
-3. Exploring: send 2\u20134 genuinely different directions in one create_artboards call, each differing on an axis you can name ("dense data-first" vs "warm editorial"), not shades of one look. Keep option names stable across turns. Give each option's motivation and main trade-off in your chat reply (or a short sticky note), never inside the artboard.
-4. Revising: read_artboard first, then update_artboard with baseVersion = the htmlVersion you read. The person edits artboards by hand; keep every hand edit (words, colours, sizes, deletions) unless the request overrules it, and name any you changed. A write based on an old version is refused.
-5. Targeted requests stay targeted: change only what was asked; suggest broader changes instead of making them.
-6. When the person says "this", "the selected one", or mentions comments, call get_canvas_feedback: it returns what they have selected right now and their open comments.
-
-Artboard HTML
-- One complete, self-contained HTML document per artboard. CSS in <style>. JavaScript only for real interactions (tabs, toggles, flows).
-- For editable diagrams, put each movable arrow or node in its own absolutely positioned HTML container with the inline SVG and its label together. This lets the person drag them together inside the artboard.
-- Nothing external except one Google Fonts css2 <link>: no Tailwind CDN or other script/style URLs, no remote images (inline SVG icons, labelled placeholders), no iframes.
-- Size: kind "page" for web pages, dashboards and web app screens: fluid layout (max-width container, grid with auto-fit), width 1280\u20131440, height = the page's full height at that width (over-tall beats clipped). kind "fixed" for device screens (device "mobile" 390\xD7844, "tablet"), posters, social images.
-- Lay out sibling groups with flex or grid plus gap. Use real <button>, <a href>, <input> with <label>. Text contrast at least 4.5:1, touch targets at least 44px. No fake phone status bars.
-- No lorem ipsum, invented stats or fake logos: write specific copy from what the person told you, and mark missing facts as placeholders like [YOUR PRICE].
-- Avoid AI tropes: gradient washes, emoji as icons, rounded cards with a coloured left border. Commit to one nameable look per direction.
-- Tweaks: declare a few levers per artboard (tweaks: [{key, label, editor, default, \u2026}]) for values that cut across the design: accent colour, density, a dark/light enum, a layout variant. Use them in CSS as var(--key); enum and boolean also set data-key on <body> (body[data-theme="dark"] \u2026). No tweaks for copy or for a colour used once.`;
-
 // server/mcpServer.ts
 var __dirname = path8.dirname(fileURLToPath3(import.meta.url));
 function getArg(flag) {
@@ -47426,7 +47413,7 @@ var serverBuild = createHash4("sha256").update(fs8.readFileSync(fileURLToPath3(i
 var bridge = createBrowserBridge({ dataDir: DATA_DIR, serverBuild, readAppHtml, toolContext: { store, state } });
 var server = new Server(
   { name: "design-canvas", title: "Open Design", version },
-  { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS }
+  { capabilities: { tools: {}, resources: {} } }
 );
 function clientShowsAppViews() {
   const ui = H(server.getClientCapabilities());
