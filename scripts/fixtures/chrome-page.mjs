@@ -75,8 +75,8 @@ export async function openChromePage(chrome, profile) {
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
       return result.value;
     };
-    async function waitFor(expression) {
-      const deadline = Date.now() + 6000;
+    async function waitFor(expression, timeoutMs = 6000) {
+      const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         const value = await evaluate(expression);
         if (value) return value;

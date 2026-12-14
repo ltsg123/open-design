@@ -26,7 +26,7 @@ export async function testBoards({ ui, open }) {
   await run('Copy as SVG');
   await waitFor("window['text/plain']?.includes('<svg')");
   await run('Copy as PNG');
-  await waitFor("window['image/png'] > 100");
+  await waitFor("window['image/png'] > 100", 30000);
   await run('Copy');
   await waitFor("!!localStorage.getItem('design-canvas.clipboard.v1')");
   await run('Paste',b.id);

@@ -84,9 +84,48 @@ export async function testElementMenu(browser, url) {
   const run = async (selector, label) => { await open(selector); await choose(label); };
   await evaluate(`Object.defineProperty(navigator,'clipboard',{ configurable:true,value:{
     writeText: async v=>window.menuText=v,
-    write: async items=>{window.menuData={}; for(const item of items)for(const type of item.types) { const blob=await item.getType(type); window.menuData[type]=type==='image/png'?blob.size:await blob.text(); if(type==='text/plain')window.menuText=window.menuData[type] } },
+    write: async items => {
+      window.menuData = {};
+      for (const item of items) for (const type of item.types) {
+        if (type === 'image/png') {
+          window.pngStage = 'waiting for renderer';
+          try {
+            const blob = await item.getType(type);
+            const header = new DataView(await blob.slice(0, 24).arrayBuffer());
+            window.menuData[type] = {
+              mime: blob.type, size: blob.size, width: header.getUint32(16), height: header.getUint32(20),
+              signature: Array.from(new Uint8Array(header.buffer, 0, 8)),
+            };
+            window.pngStage = 'written';
+          } catch (error) {
+            window.pngStage = 'rejected: ' + error.message;
+            throw error;
+          }
+        } else {
+          window.menuData[type] = await (await item.getType(type)).text();
+          if (type === 'text/plain') window.menuText = window.menuData[type];
+        }
+      }
+    },
     read:async()=>[]
   }})`);
+  async function copyPng(selector) {
+    await evaluate("window.menuData = {}; window.pngStage = 'waiting for clipboard.write'");
+    await run(selector, 'Copy as PNG');
+    // Each PNG render may cold-start a second Chrome process. Wait for data,
+    // with the renderer's startup and command budgets, never a fixed sleep.
+    try {
+      const result = await waitFor(`window.menuData['image/png'] ||
+        (window.pngStage.startsWith('rejected:') && {error:window.pngStage})`, 30000);
+      assert.ok(!result.error, result.error);
+      assert.equal(result.mime, 'image/png');
+      assert.deepEqual(result.signature, [137, 80, 78, 71, 13, 10, 26, 10]);
+      assert.ok(result.size > 24 && result.width > 0 && result.height > 0);
+    } catch (error) {
+      const state = await evaluate(`[window.pngStage, document.querySelector('[role="status"]')?.textContent]`);
+      throw new Error('Copy as PNG on ' + selector + ' (' + state.join(', ') + '): ' + error.message);
+    }
+  }
   // The system clipboard is available even before this canvas has made its first copy.
   await evaluate("localStorage.removeItem('design-canvas.clipboard.v1')");
   await click(...await point('#title'));
@@ -144,8 +183,7 @@ export async function testElementMenu(browser, url) {
   await inside("getComputedStyle(document.querySelector('#mark rect')).fill==='rgb(0, 0, 255)'");
   await run('#mark rect','Copy as SVG');
   await waitFor("window.menuText?.includes('<svg') && !window.menuText.includes('<foreignObject')");
-  await run('#mark rect','Copy as PNG');
-  await waitFor("window.menuData?.['image/png']>0");
+  await copyPng('#mark rect');
   await run('#title','Copy as HTML');
   await waitFor("window.menuText?.includes('<h1')");
   await run('#mark rect','Copy');
@@ -161,9 +199,7 @@ export async function testElementMenu(browser, url) {
   await waitFor("window.menuText?.includes('<h1') && window.menuText.includes('<span')");
   await run('#word','Copy as SVG');
   await waitFor("window.menuText?.includes('<text') && !window.menuText.includes('<foreignObject')");
-  await evaluate('window.menuData={}');
-  await run('#word','Copy as PNG');
-  await waitFor("window.menuData?.['image/png']>0");
+  await copyPng('#word');
   await click(...await point('#title'));
   await run('#title','Scale…');
   await waitFor("Boolean(document.querySelector('#element-scale'))");
