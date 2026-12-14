@@ -123,17 +123,33 @@ export async function testEntry({ open, tool, ui, size }) {
     const end = { x:start.x+60, y:start.y+38 };
     const active = "document.querySelector('.canvas-viewport').hasAttribute('data-canvas-gesture')";
     await ui.waitFor(`document.elementFromPoint(${start.x},${start.y}) === ${surface} && !${active}`);
+    await ui.evaluate(`(() => {
+      window.dragTrace?.abort();
+      window.dragTrace = new AbortController();
+      const options = { signal:window.dragTrace.signal, capture:true };
+      window.zoomEvents = [];
+      for(const kind of ['pointerdown','pointermove','pointerup','pointercancel','blur']) {
+        window.addEventListener(kind, e => window.zoomEvents.push([kind,e.target?.tagName,e.isTrusted,e.clientX,e.clientY]), options);
+      }
+      window.addEventListener('message', e => {
+        if(e.source === ${surface}?.contentWindow)
+          window.zoomEvents.push([e.data.type,e.data.kind,e.data.clientX,e.data.clientY,e.data.info?.selector]);
+      },options);
+    })()`);
     await ui.send('Input.dispatchMouseEvent', { type:'mouseMoved', ...start, buttons:0 });
     await ui.mouse('mousePressed', start);
     try {
-      // The hit is inside a sandboxed frame. Check that its pointerdown
-      // reached the parent, then verify both live movement and release.
-      await ui.waitFor(active);
+      // A host press can claim the board only once the pointer starts moving.
       await ui.mouse('mouseMoved', {x:start.x+30,y:start.y+19});
+      await ui.waitFor(active);
       await ui.waitFor(`Math.abs((${x} - ${initial}) * ${factor} - 30) <= 2`);
       await ui.mouse('mouseMoved', end);
+    } catch (error) {
+      const state = await ui.evaluate(`[${x}, ${surface}.getBoundingClientRect().toJSON(),window.zoomEvents.slice(-16)]`);
+      throw new Error(`Zoom ${factor} from ${initial}: ${JSON.stringify(state)}. ${error.message}`);
     } finally {
       await ui.mouse('mouseReleased', end);
+      await ui.evaluate('window.dragTrace.abort()');
     }
     await ui.waitFor(`!${active} && Math.abs((${x} - ${initial}) * ${factor} - 60) <= 2`);
     await ui.key('z','KeyZ',2);
