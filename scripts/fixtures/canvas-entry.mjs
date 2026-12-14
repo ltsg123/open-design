@@ -111,6 +111,19 @@ export async function testEntry({ open, tool, ui, size }) {
   await firstGesture(ui, fresh, first.id);
   console.log('PASS existing browser project → restored position and first drag');
   const layer = ui.board(first.id);
+  // Inspecting a child must not swallow a later press on the blank paper.
+  const paper = ui.frame(first.id);
+  await ui.frameBounds(paper);
+  await ui.press(await ui.point(paper, .33, .13));
+  await ui.waitFor(`!!document.querySelector('[aria-label="选择操作"]') && !${layer}.querySelector('[data-resize-handle]')`);
+  const startRect = await ui.frameBounds(paper);
+  const left = `parseFloat(${layer}.style.left)`;
+  const originalLeft = await ui.evaluate(left);
+  await ui.drag(await ui.point(paper, .3, .74), 45, 28);
+  await ui.waitFor(`Math.abs((${left} - ${originalLeft}) * ${startRect.width/first.width} - 45) <= 2 && !!${layer}.querySelector('[data-resize-handle]')`);
+  await ui.key('z','KeyZ',2);
+  await ui.waitFor(`${left} === ${originalLeft}`);
+  console.log('PASS inspecting text → drag bare artboard without an extra click → restore with one undo');
   for (const factor of [.5, .75, 2]) {
     await ui.click(ui.q('button[aria-label^="Zoom,"]'));
     await ui.menu(factor*100 + '%');

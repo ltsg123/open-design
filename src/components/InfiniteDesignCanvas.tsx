@@ -1024,7 +1024,10 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             if (dist < 3) return;
             // A tap still belongs to the DOM. Only claim a board when the press
             // actually becomes a drag, including on a newly streamed, unselected board.
-            if (g.kind === 'artboard') selectObject({ kind: 'artboard', id: g.id }, Object.keys(g.origPositions).length > 1);
+            if (g.kind === 'artboard') {
+              setInspectingArtboardId(null);
+              selectObject({ kind: 'artboard', id: g.id }, Object.keys(g.origPositions).length > 1);
+            }
             isolateFrames();
             g.started = true;
             pushUndoSnapshot(projectRef.current);
@@ -3549,7 +3552,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                             reloadNonce={artboardReloadMap[ab.id] || 0}
                             interactive={(isPlayingHere && tool !== 'shape') || ((tool === 'select' || tool === 'text') && !isPanning && !spacePan)}
                             selectionActive={isInspectingHere}
-                            boardDragEnabled={!isInspectingHere && !isPlayingHere && !ab.locked && tool === 'select' && !spacePan}
+                            boardDragEnabled={!isPlayingHere && !ab.locked && tool === 'select' && !spacePan}
                             onBoardPress={(e, frame, tap) => beginObjectDrag('artboard', ab.id, ab.x, ab.y, e, frame, tap)}
                             onSelectInnerElement={(info) => {
                               if (info) {
