@@ -421,7 +421,7 @@ try {
     width: 320, height: 240, destination: 'clipboard' })).structuredContent;
   const fullSvg = Buffer.from(boardSvg.data || '', 'base64').toString();
   assert(boardSvg.ok && /width="320" height="240"/.test(fullSvg) && /rgb\(204, 0, 153\)|#cc0099|#c09/i.test(fullSvg),
-    'Whole-board SVG must keep the viewport size and document background outside the body');
+    'Whole-board SVG must keep the viewport size and document background outside the body: ' + (boardSvg.error || fullSvg.slice(0, 260)));
   const missing = await tool('app_export_artboard', { format: 'png', fileName: 'missing.html', html: cropHtml, width: 320, height: 240, selector: '#missing', destination: 'clipboard' });
   assert(missing.isError && /元素不存在/.test(missing.structuredContent.error), 'Missing selection must return a useful error');
   assert(beforeClipboard === fs.readdirSync(exportDir).sort().join(','), 'Clipboard rendering must not create download files');

@@ -96,6 +96,38 @@ export async function createChromeRenderer() {
       socket!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
 
+    // Page.navigate can finish while Runtime.evaluate still sees about:blank.
+    // Match the document loader, including load events that beat the command reply.
+    async function navigate(sessionId: string, url: string) {
+      const connection = socket!;
+      const loaded = new Set<string>();
+      let expected: string | undefined;
+      let complete: () => void;
+      const ready = new Promise<void>(resolve => { complete = resolve; });
+      const onMessage = (bytes: WebSocket.RawData) => {
+        const event = JSON.parse(bytes.toString());
+        if (event.sessionId !== sessionId || event.method !== 'Page.lifecycleEvent' || event.params.name !== 'load') return;
+        loaded.add(event.params.loaderId);
+        if (expected && event.params.loaderId === expected) complete();
+      };
+      let timeout: NodeJS.Timeout | undefined;
+      connection.on('message', onMessage);
+      try {
+        await send('Page.setLifecycleEventsEnabled', { enabled:true }, sessionId);
+        const result = await send('Page.navigate', { url }, sessionId);
+        if (result.errorText || !result.loaderId) throw new Error(result.errorText || '未能载入画板');
+        expected = result.loaderId;
+        if (!loaded.has(result.loaderId)) {
+          await Promise.race([ready, new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('画板加载超时')), 20000);
+          })]);
+        }
+      } finally {
+        clearTimeout(timeout);
+        connection.off('message', onMessage);
+      }
+    }
+
     const render = async (input: RenderInput, format: 'png' | 'pdf' | 'svg'): Promise<Buffer> => {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       try {
@@ -105,13 +137,13 @@ export async function createChromeRenderer() {
         await call('Emulation.setDeviceMetricsOverride', { width: input.width, height: input.height, deviceScaleFactor: input.scale || 2, mobile: false });
         // Author scripts stay inert, and data: documents cannot read other local files.
         await call('Emulation.setScriptExecutionDisabled', { value: true });
-        await call('Page.navigate', { url: `data:text/html;base64,${Buffer.from(input.html).toString('base64')}` });
+        await navigate(sessionId, `data:text/html;base64,${Buffer.from(input.html).toString('base64')}`);
         const evaluate = async (expression: string) => {
           const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
           if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || '无法渲染画板');
           return result.result?.value;
         };
-        await evaluate(`new Promise(resolve => { if (document.readyState === 'complete') resolve(true); else window.addEventListener('load', () => resolve(true), { once: true }); }).then(() => document.fonts.ready).then(() => true)`);
+        await evaluate('document.fonts.ready.then(() => true)');
         if (format === 'pdf') {
           await call('Emulation.setEmulatedMedia', { media: 'screen' });
           const { data } = await call('Page.printToPDF', { printBackground: true, displayHeaderFooter: false, paperWidth: 8.2677, paperHeight: 11.6929, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0, preferCSSPageSize: false });

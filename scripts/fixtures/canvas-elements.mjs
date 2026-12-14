@@ -215,8 +215,17 @@ export async function testElements({ open, data, ui }) {
   for (const keep of [false,true]) {
     await press(await point(frame(ab.id), .04,.8),'right');
     await menu('Scale…');
-    await drag(await point(q('button[aria-label="Scale from right"]')), -62,0);
-    await waitFor(`${q('#element-scale')}.value==='90%'`);
+    const handle = q('button[aria-label="Scale from right"]');
+    await ui.frameBounds(handle);
+    const start = await point(handle);
+    const screenWidth = await evaluate(`${handle}.parentElement.getBoundingClientRect().width`);
+    assert.equal(await evaluate(`document.elementFromPoint(${start.x},${start.y})?.closest('button') === ${handle}`), true);
+    await drag(start, -screenWidth / 10, 0);
+    try {
+      await waitFor(`${q('#element-scale')}.value==='90%'`);
+    } catch (err) {
+      throw Error(`Scale ${keep ? 'apply' : 'cancel'} started at ${screenWidth}px, got ${await evaluate(`${q('#element-scale')}?.value`)}. ${err.message}`);
+    }
     await waitFor('Math.abs(window.info.rect.width - 558) < 2');
     if (!keep) {
       await replace(q('#element-scale'),'80%');
