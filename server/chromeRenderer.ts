@@ -38,17 +38,24 @@ export async function createChromeRenderer() {
   const pending = new Map<number, { resolve: (v: any) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }>();
   let nextId = 0;
   const close = async () => {
-    socket?.close();
     pending.forEach(({ reject, timer }) => { clearTimeout(timer); reject(new Error('Renderer closed')); });
     pending.clear();
-    if (chromeProcess && chromeProcess.exitCode === null) {
-      chromeProcess.kill('SIGTERM');
+    const child = chromeProcess;
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      // A successful export must not race background writes to Chrome's profile.
+      // Ask the browser to stop its workers, and await exit even on the kill path.
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => { chromeProcess?.kill('SIGKILL'); resolve(); }, 1000);
-        chromeProcess!.once('exit', () => { clearTimeout(timer); resolve(); });
+        const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+        child.once('exit', () => { clearTimeout(timer); resolve(); });
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ id: ++nextId, method: 'Browser.close' }));
+        } else {
+          child.kill('SIGTERM');
+        }
       });
     }
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    socket?.close();
+    await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   };
   try {
     const endpoint = await new Promise<string>((resolve, reject) => {

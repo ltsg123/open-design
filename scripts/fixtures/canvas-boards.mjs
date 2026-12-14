@@ -26,7 +26,10 @@ export async function testBoards({ ui, open }) {
   await run('Copy as SVG');
   await waitFor("window['text/plain']?.includes('<svg')");
   await run('Copy as PNG');
-  await waitFor("window['image/png'] > 100", 30000);
+  const png = await waitFor(`window['image/png'] > 100 ? {size:window['image/png']} :
+    (window.errors.length || document.querySelector('[role=status]')?.textContent?.match(/失败|错误|无法|超时/))
+      ? {errors:window.errors, toast:document.querySelector('[role=status]')?.textContent} : null`, 30000);
+  assert.ok(png.size > 100, 'Board PNG: ' + JSON.stringify(png));
   await run('Copy');
   await waitFor("!!localStorage.getItem('design-canvas.clipboard.v1')");
   await run('Paste',b.id);

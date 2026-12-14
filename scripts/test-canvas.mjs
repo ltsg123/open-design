@@ -53,7 +53,9 @@ try {
       async write(items) {
         window.clip = items;
         for (const type of items[0].types) {
-          const blob = await items[0].getType(type);
+          let blob;
+          try { blob = await items[0].getType(type); }
+          catch (e) { window.errors.push(type + ': ' + e.message); throw e; }
           window[type] = type === 'image/png' ? blob.size : await blob.text();
         }
       },

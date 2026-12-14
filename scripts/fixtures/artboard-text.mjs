@@ -205,9 +205,14 @@ export async function testHostedElementDrag(browser, tool, blank) {
   // The bundled MCP App and the sandboxed artboard each run in their own iframe.
   // Drive the editor with browser pointer input while observing the actual artboard DOM.
   await withEmbeddedHost(async host => {
+    // Keep the desktop fixture independent of headless Chrome's window defaults.
+    // The entry/join suites exercise narrow, collapsed and expanded sidebars.
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 820, deviceScaleFactor: 1, mobile: false });
+    let generation = 0;
     const open = async () => {
-      await send('Page.navigate', { url: host + '/?editTest' });
-      await waitFor('window.fixture?.ready');
+      const url = host + '/?editTest&load=' + (++generation);
+      await send('Page.navigate', { url });
+      await waitFor(`location.href === ${JSON.stringify(url)} && window.fixture?.ready`);
       await evaluate(`${app}.dragReports = []; ${app}.frameReady = false; ${app}.lastSelection = null; ${app}.addEventListener('message', e => {
         if (e.source !== ${frame}?.contentWindow) return;
         if (e.data.type === 'ready') ${app}.frameReady = true;
@@ -217,6 +222,19 @@ export async function testHostedElementDrag(browser, tool, blank) {
       await waitFor(`Boolean(${frame}?.srcdoc) && ${selectedBoard} && ${app}.frameReady`);
       return browser.frameBounds(frame);
     };
+    async function expectDrag(selector, x, y) {
+      try {
+        await waitFor(`${app}.dragReports.length === 1`);
+      } catch (err) {
+        const state = await evaluate(`(() => {
+          const hit = ${app}.document.elementFromPoint(${x}, ${y});
+          return {selected:${app}.lastSelection, frameReady:${app}.frameReady,
+            reports:${app}.dragReports.length, hit:hit?.tagName, label:hit?.getAttribute('aria-label'),
+            frame:${frame}?.getBoundingClientRect().toJSON()};
+        })()`);
+        throw new Error(`Drag ${selector} at ${x},${y} failed: ${JSON.stringify(state)}. ${err.message}`);
+      }
+    }
     async function measure(selectors) {
       const { result } = await send('Runtime.evaluate', { expression: frame });
       const { node } = await send('DOM.describeNode', { objectId: result.objectId });
@@ -267,7 +285,7 @@ export async function testHostedElementDrag(browser, tool, blank) {
       await mouse('mousePressed', x, y, 1);
       await mouse('mouseMoved', x + dx * zoom, y + dy * zoom, 1);
       await mouse('mouseReleased', x + dx * zoom, y + dy * zoom, 0);
-      await waitFor(`${app}.dragReports.length === 1`);
+      await expectDrag(selector, x, y);
       assert.equal(await evaluate(selectedBoard), false, selector + ' replaces the initial artboard selection');
       assert.deepEqual(await evaluate(boardPosition), originalPosition);
       if (selector === '#test-button' || selector === '#card-title') {
@@ -342,13 +360,14 @@ export async function testHostedElementDrag(browser, tool, blank) {
     await mouse('mousePressed', x, y, 1);
     await mouse('mouseMoved', x + 25 * zoom, y + 13 * zoom, 1);
     await mouse('mouseReleased', x + 25 * zoom, y + 13 * zoom, 0);
-    await waitFor(`${app}.dragReports.length === 1`);
+    await expectDrag('selected swatch', x, y);
     const saved = await awaitSave(last, 'dragging an already selected swatch');
     await open();
     const [[reopened]] = await measure(['#swatches div:first-child']);
     near(reopened.x - swatch.x, 25, 'Selected swatch persists after reopening');
     near(reopened.y - swatch.y, 13, 'Selected swatch persists after reopening');
     assert.equal((await read()).htmlVersion, saved.htmlVersion);
+    await send('Emulation.clearDeviceMetricsOverride');
   }, tool);
   console.log('PASS embedded element editing: first drag, nested selection, all four resize edges after moving, separate undo and reopen');
 }
