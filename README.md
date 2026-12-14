@@ -65,6 +65,8 @@ npm run lab
 
 ## 数据和分享
 
+[隐私政策](docs/privacy.md) · [使用条款](docs/terms.md) · [使用支持](docs/support.md)
+
 - 画稿默认保存在本机。Codex 可通过 MCP 读取画板内容、选区和批注。模型处理遵循宿主设置，HTML 引用的外部资源可能发起网络请求。
 - **没有默认发布地址。** 需要公开链接时，在「分享 → 共享」填写自己的 HTTPS 接口，核对目标后再发布。快照包含各页可见画板的 HTML 和脚本。普通分享可以只导出文件。[自建发布指南](docs/publishing.md)
 - 自动更新检查只请求 GitHub 的最新发行信息，可在[开发设置](docs/development.md)中关闭。产品反馈可离线保存为 Markdown。提交到 [GitHub Issues](https://github.com/ltsg123/open-design/issues/new) 的内容公开可见，请先脱敏。

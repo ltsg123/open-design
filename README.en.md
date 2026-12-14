@@ -38,6 +38,8 @@ Open [the local lab](http://127.0.0.1:7458/). Lab projects, screenshots and repo
 
 ## Privacy and contributions
 
+[Privacy policy](docs/privacy.md) · [Terms of use](docs/terms.md) · [Support](docs/support.md)
+
 Projects are stored locally. Codex can read artboard content and annotations through MCP. Host data policies apply, and external resources in HTML may make network requests. Publishing has no default endpoint. Only publish to a trusted HTTPS service after reviewing the visible boards across all pages, including their HTML and scripts. See [configuration](docs/development.md) to disable GitHub release checks.
 
 Run `npm test` with Chrome or Chromium before contributing. Keep customer data and credentials out of [public issues](https://github.com/ltsg123/open-design/issues). See [security notes](SECURITY.md) and the [MIT license](LICENSE).
