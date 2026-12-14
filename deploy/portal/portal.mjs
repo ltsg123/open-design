@@ -1,11 +1,9 @@
 import { createServer } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { serveMarketplace } from './marketplace-http.mjs';
-import { installPrompt } from './install-prompt.mjs';
+import { installPrompt, repo, latest, zip } from './install-prompt.mjs';
 
 const prefix = '/design-canvas/';
 const releases = process.env.RELEASE_DIR;
@@ -60,38 +58,41 @@ await mkdir(shares, { recursive: true, mode: 0o700 });
 const css = await readFile(new URL('./style.css', import.meta.url));
 const logo = await readFile(new URL('./logo.svg', import.meta.url));
 const copyScript = await readFile(new URL('./copy-install.js', import.meta.url));
-const page = (title, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Open Design</title><link rel="icon" href="${prefix}logo.svg"><link rel="stylesheet" href="${prefix}style.css"></head><body><main><header><a href="${prefix}"><img src="${prefix}logo.svg" alt="" width="38" height="38">Open Design</a><nav aria-label="主导航"><a href="${prefix}">下载</a><a href="${prefix}feedback">反馈</a></nav></header>${body}</main></body></html>`;
-
-function nativeNames(version) {
-  const stem = 'design-canvas-' + version;
-  return ['-macos-arm64.pkg', '-macos-x64.pkg', '-windows-x64.exe'].map(suffix => stem + suffix);
-}
-
-async function hasNativePackages(version) {
-  const folder = join(releases, version);
-  // The deployment writes all three checksums only after their OS signatures pass.
-  const sums = await readFile(join(folder, 'SHA256SUMS'), 'utf8');
-  const published = new Set(sums.split(/\r?\n/).map(line => /^[0-9a-f]{64}  (\S+)$/.exec(line)?.[1]));
-  return nativeNames(version).every(name => published.has(name));
-}
+const page = (title, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Open Design</title><link rel="icon" href="${prefix}logo.svg"><link rel="stylesheet" href="${prefix}style.css"></head><body><main><header><a href="${prefix}"><img src="${prefix}logo.svg" alt="" width="38" height="38">Open Design</a><nav aria-label="主导航"><a href="${prefix}">安装与升级</a><a href="${repo}">GitHub ↗</a><a href="${prefix}feedback">反馈</a></nav></header>${body}</main></body></html>`;
 
 function downloads(version) {
   const prompt = installPrompt();
-  return page('安装插件', `<section class="intro"><p class="version">版本 ${version}</p><h1>安装 Open Design</h1><p>用 Codex 在画布里比较设计方案、修改文字和留下批注。</p></section>
-  <section class="card"><h2>通过 GitHub 安装</h2><p>复制安装说明并发送到本机 Codex 对话。Codex 会从 GitHub 添加 Open Design 插件市场。</p>
-  <p><a href="https://github.com/ltsg123/open-design/releases/latest">在 GitHub 下载最新版 ↗</a></p>
-  <button type="button" id="copy-install" class="button" hidden>复制给 Codex 安装</button><span id="copy-status" role="status"></span>
-  <details id="prompt-details"><summary>查看或手动复制安装说明</summary><textarea id="install-prompt" readonly rows="8" aria-label="给 Codex 的安装说明">${prompt.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</textarea></details>
-  <script src="${prefix}copy-install.js" defer></script></section>
-  <section class="first"><h2>第一次使用</h2><p>安装完成后，在新的 Codex 对话里输入「打开 Open Design」。</p>
-  <details><summary>我已用旧安装器装过了</summary><p>同样使用上方的安装说明迁移。原画稿和批注仍在本机。</p></details>
-  <details><summary>以后怎么更新？</summary><p>让 Codex 执行 <code>codex plugin marketplace upgrade design-canvas</code> 刷新市场。</p></details></section>
-  <footer><a href="${prefix}feedback?v=${version}">遇到问题？提交反馈 ↗</a></footer>`);
+  return page('安装与升级', `<section class="intro home">
+    <p class="version">Codex 插件　·　v${version}</p>
+    <h1>Open Design</h1>
+    <p>在 Codex 对话旁打开画布。并排比较方案，拖动元素，写下批注，再让 Codex 接着改。</p>
+    <div class="actions"><button type="button" id="copy-install" class="button" hidden>复制给 Codex 安装</button>
+    <a class="button secondary" href="${zip}">下载 ZIP ↗</a></div>
+    <span id="copy-status" role="status"></span>
+    <details id="prompt-details"><summary>查看安装指令</summary><textarea id="install-prompt" readonly rows="9" aria-label="给 Codex 的安装说明">${prompt.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</textarea></details>
+    <script src="${prefix}copy-install.js" defer></script>
+  </section>
+  <section class="card" id="upgrade"><h2>从 Design Canvas 升级</h2>
+    <p>不用删除旧项目。先备份画稿和 Codex 配置，按原来的安装方式更新。</p>
+    <div class="upgrade"><div><h3>插件市场安装</h3>
+    <p>继续使用原市场，依次运行以下两行命令。插件标识仍为 <code>design-canvas</code>。</p>
+    <pre><code>codex plugin marketplace upgrade design-canvas
+codex plugin add design-canvas@design-canvas</code></pre></div>
+    <div><h3>ZIP 独立安装</h3>
+    <p><a href="${zip}">从 GitHub 下载新版 ZIP ↗</a>，旧版请手动更新。解压后在该目录运行以下命令，需要 Node.js 20 或以上版本。</p>
+    <pre><code>node install-codex.mjs</code></pre></div></div>
+    <p>更新后重启 Codex。画稿和批注仍保存在 <code>~/.design-canvas/boards</code>。两种方式选一种即可。</p>
+  </section>
+  <section class="first"><h2>第一次使用</h2><p>把安装指令粘贴到 Codex 完成安装。重启后打开一个新对话，试试这样说。</p>
+    <blockquote>打开 Open Design，给早安咖啡社设计一张海报和一张菜单。用蓝色和奶油白，画一只橙色笑脸杯。</blockquote>
+    <p><a href="${repo}#readme">使用指南与演示 ↗</a>　<a href="${latest}">版本记录与校验文件 ↗</a></p>
+  </section>
+  <footer><a href="${repo}">GitHub 源码 ↗</a><a href="${prefix}feedback?v=${version}">提交反馈</a></footer>`);
 }
 
 function feedback(version, current) {
   const update = version.localeCompare(current, 'en', { numeric: true }) < 0
-    ? `<aside class="update-notice">你正在使用 ${version}，新版 ${current} 已发布。<a href="https://github.com/ltsg123/open-design/releases/latest" target="_blank" rel="noopener">查看更新 ↗</a></aside>`
+    ? `<aside class="update-notice">你正在使用 ${version}，新版 ${current} 已发布。<a href="${latest}" target="_blank" rel="noopener">查看更新 ↗</a></aside>`
     : '';
   return page('提交反馈', `<section class="intro"><h1>提交反馈</h1><p>遇到了什么问题，或者希望画布怎样改进？反馈将发送给插件维护者。</p></section>
     ${update}
@@ -186,6 +187,7 @@ const server = createServer(async (req, res) => {
       if (route === 'style.css') return reply(200, css, 'text/css; charset=utf-8');
       if (route === 'copy-install.js') return reply(200, copyScript, 'text/javascript; charset=utf-8');
       if (route === 'logo.svg') return reply(200, logo, 'image/svg+xml');
+      // Older standalone installers only trust the original signing key. Do not advertise an unsigned update.
       if (route === 'latest.json') {
         return reply(200, JSON.stringify({ version: await currentRelease() }), 'application/json; charset=utf-8');
       }
@@ -202,26 +204,14 @@ const server = createServer(async (req, res) => {
       const receipt = /^received\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(route);
       if (receipt) {
         await stat(join(reports, receipt[1] + '.json'));
-        return reply(200, page('反馈已收到', `<section class="intro"><h1>反馈已收到</h1><p>维护者可以用这个编号找到你的反馈。</p><code>${receipt[1]}</code></section><a href="${prefix}">返回下载页</a>`));
+        return reply(200, page('反馈已收到', `<section class="intro"><h1>反馈已收到</h1><p>维护者可以用这个编号找到你的反馈。</p><code>${receipt[1]}</code></section><a href="${prefix}">返回安装页</a>`));
       }
-      const match = /^releases\/(\d+\.\d+\.\d+)\/([^/]+)$/.exec(route);
-      if (!match) return reply(404, '');
-      const [, version, name] = match;
-      const current = await currentRelease();
-      const baseName = 'design-canvas-' + current;
-      const portable = ['SHA256SUMS', 'update.json', baseName + '.zip'];
-      if (version !== current) return reply(404, '');
-      if (!portable.includes(name)) {
-        if (!nativeNames(current).includes(name) || !await hasNativePackages(current)) return reply(404, '');
+      // Human bookmarks go to GitHub. Never serve a replacement under an old signed manifest.
+      if (/^releases\/(\d+\.\d+\.\d+)\/design-canvas-\1\.zip$/.test(route)) {
+        res.writeHead(302, { Location: zip });
+        return res.end();
       }
-      const path = join(releases, version, name);
-      const file = await stat(path);
-      const type = { 'SHA256SUMS': 'text/plain; charset=utf-8', 'update.json': 'application/json; charset=utf-8' }[name];
-      res.writeHead(200, { 'Content-Type': type || 'application/octet-stream',
-        'Content-Length': file.size, 'Content-Disposition': `attachment; filename="${name}"` });
-      if (req.method === 'HEAD') return res.end();
-      await pipeline(createReadStream(path), res);
-      return;
+      return reply(404, '');
     }
     if (req.method !== 'POST' || route !== 'feedback') return reply(405, '');
     if (!feedbackEnabled) return error(403, '已暂停接收反馈');

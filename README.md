@@ -10,11 +10,13 @@ An editable HTML canvas for Codex. Compare designs, move elements, leave comment
 
 </div>
 
-[![Open Design 真实操作演示。并排查看旅行海报与路线卡片，拖动标题，在插画上写批注，换色并导出网页。](docs/open-design.gif)](https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4)
+[![从 Codex 打开 Open Design，制作咖啡海报和菜单，拖动标题并批注，按批注把杯子改成薄荷绿。](docs/open-design.gif)](https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4)
 
-<p align="center"><a href="https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4">下载 18 秒高清演示</a>　·　<a href="https://github.com/ltsg123/open-design/releases">版本记录</a>　·　<a href="https://github.com/ltsg123/open-design/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4">下载 Codex 演示视频</a>　·　<a href="https://github.com/ltsg123/open-design/releases">版本记录</a>　·　<a href="https://github.com/ltsg123/open-design/issues">反馈问题</a></p>
 
-让 Codex 先画两版，把喜欢的那版拖到中间。双击改标题，在插画上标出想改的地方，再告诉 Codex「按批注修改，保留我刚才调好的位置」。每张画板都是可交互的 HTML，能直接预览，也能保存成网页。
+在 Codex 里说「打开 Open Design，给咖啡店做一张海报和一份菜单」。两张画板会出现在对话旁。拖动海报标题，选中杯子写下「换成薄荷绿」，再让 Codex 按批注修改，保留你调好的位置。
+
+<sub>视频用示例对话串起操作。画布由 Codex 加载的插件提供，演示使用预先设计的画稿，省略了生成和等待时间。</sub>
 
 ## 安装到 Codex
 
@@ -38,9 +40,14 @@ node install-codex.mjs
 
 Open Design 延续了 `design-canvas` 插件标识、`design_canvas` 服务名和 `~/.design-canvas/boards` 画稿目录。建议先备份画稿与 Codex 配置。
 
-- 已从本仓库的插件市场安装时，运行 `codex plugin marketplace upgrade design-canvas`，在 Codex 中更新插件。
-- 如果之前添加的是其他来源的同名市场，请先执行 `codex plugin marketplace list` 查看来源。在 Codex 里移除旧插件与旧市场后，再按上方方法添加 GitHub 来源。保留画稿目录。
-- 使用独立安装器时，下载最新版 ZIP 并重新运行安装脚本。遇到已有的自定义 MCP 配置，安装器会停止，避免覆盖。
+**插件市场用户**　运行 `codex plugin marketplace list`，确认来源是原官方市场或本仓库后，依次执行以下命令并重启 Codex。原官方市场可以直接升级，无需移除插件或重新添加市场。来源不明时请先核实。
+
+```sh
+codex plugin marketplace upgrade design-canvas
+codex plugin add design-canvas@design-canvas
+```
+
+**独立版用户（含 1.3.0）**　旧版自动更新渠道已停用。请从 GitHub 下载 [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)，解压后运行 `node install-codex.mjs`，重启 Codex 即可。遇到已有的自定义 MCP 配置，安装器会停止，避免覆盖。请勿同时注册插件市场版和独立版。
 
 </details>
 
@@ -48,7 +55,7 @@ Open Design 延续了 `design-canvas` 插件标识、`design_canvas` 服务名�
 
 在 Codex 新对话中输入这段话，试试演示里的工作方式。
 
-> 打开 Open Design，为濑户内海一日游做两张并排的画板。左边是有落日和帆船的旅行海报，右边是一张跳岛路线卡。把太阳的颜色做成可以调节的参数。
+> 打开 Open Design，给早安咖啡社设计一张海报和一张菜单。用蓝色和奶油白，画一只橙色笑脸杯。
 
 | 想做什么 | 在画布里怎么做 |
 | --- | --- |
@@ -61,7 +68,7 @@ Open Design 延续了 `design-canvas` 插件标识、`design_canvas` 服务名�
 
 ## 本地体验
 
-不接入 Codex 也能试用演示里的两张画板。准备 Git、Node.js 20+、npm 和 Bash，在终端运行以下命令。
+本地测试台提供一组旅行海报和路线卡，不接入 Codex 也能试用。准备 Git、Node.js 20+、npm 和 Bash，在终端运行以下命令。
 
 ```sh
 git clone https://github.com/ltsg123/open-design.git

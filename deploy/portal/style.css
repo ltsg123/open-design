@@ -9,3 +9,19 @@ summary{cursor:pointer;color:#425546}details{margin-top:14px;font-size:14px}deta
 .installers{display:flex;flex-wrap:wrap;gap:10px}
 
 #copy-install[hidden]{display:none}#copy-status{font-size:14px;color:#354d3c}#copy-status:not(:empty){margin-top:8px}#prompt-details{width:100%}#install-prompt{margin-top:8px}
+
+.home{margin:46px 0 34px;max-width:720px}
+.home h1{font-size:clamp(44px,8vw,72px);line-height:1.05;letter-spacing:-.055em;font-weight:720}
+.home>p:not(.version){max-width:570px;font-size:18px}
+.home .version{font-weight:600;letter-spacing:.02em}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:22px 0 6px}
+.actions .secondary{background:transparent;color:#2c4b35;border:1px solid #adbaac;padding:8px 17px}
+.actions .secondary:hover{background:#e7eee6}
+.card p{margin:8px 0 0;font-size:15px}
+.upgrade{display:grid;grid-template-columns:1.38fr 1fr;gap:22px;width:100%;margin:20px 0 4px;padding:18px 0;border-block:1px solid #e1e6dd}
+.upgrade>div{min-width:0}h3{font-size:16px;margin:0}
+.card code{display:inline;margin:0;font:13px/1.7 ui-monospace,Menlo,monospace}
+.upgrade pre{background:#f3f6f1;border-radius:7px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0;color:#284735}
+blockquote{margin:18px 0;padding:16px 18px;background:#e9eee5;color:#284735;border-radius:10px}
+@media(max-width:790px){.upgrade{grid-template-columns:1fr}.home{margin-top:32px}nav{gap:12px;font-size:13px}header>a{font-size:15px;gap:5px}}
+@media(max-width:460px){header{flex-wrap:wrap;gap:10px}nav{width:100%;justify-content:space-between}.actions{gap:8px}.actions .button{font-size:14px;padding-inline:12px}.card{padding:18px}.home>p:not(.version){font-size:16px}}

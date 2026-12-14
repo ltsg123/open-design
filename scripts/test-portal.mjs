@@ -18,17 +18,7 @@ try {
   await mkdir(join(tmp, 'releases/1.2.0'), { recursive: true });
   await writeFile(join(tmp, 'releases/CURRENT'), '1.2.0\n');
   await writeFile(join(tmp, 'releases/1.2.0/design-canvas-1.2.0.zip'), 'archive');
-  const sumsFile = join(tmp, 'releases/1.2.0/SHA256SUMS');
-  const sha256 = 'a'.repeat(64);
-  const checksumLine = name => sha256 + '  ' + name + '\n';
-  const portableSums = checksumLine('design-canvas-1.2.0.zip') + checksumLine('update.json');
-  await writeFile(sumsFile, portableSums);
-  await writeFile(join(tmp, 'releases/1.2.0/update.json'), JSON.stringify({version: '1.2.0', sha256}));
-  await writeFile(join(tmp, 'releases/1.2.0/design-canvas-1.2.0.mcpb'), 'legacy archive');
-  await mkdir(join(tmp, 'releases/1.10.0'));
-  await writeFile(join(tmp, 'releases/1.10.0/design-canvas-1.10.0.zip'), 'new archive');
   const installerFiles = ['design-canvas-1.2.0-macos-arm64.pkg', 'design-canvas-1.2.0-macos-x64.pkg', 'design-canvas-1.2.0-windows-x64.exe'];
-  await writeFile(join(tmp, 'releases/1.10.0/SHA256SUMS'), checksumLine('design-canvas-1.10.0.zip'));
   for (const name of installerFiles) {
     await writeFile(join(tmp, 'releases/1.2.0', name), 'release material');
   }
@@ -66,7 +56,15 @@ try {
   const token = 'test-fixture-only'.repeat(2);
   const base = await start(token);
   const landing = await (await fetch(base)).text();
-  assert.doesNotMatch(landing, /\.zip/);
+  assert.match(landing, /<h1>Open Design<\/h1>/);
+  assert.match(landing, /codex plugin marketplace upgrade design-canvas/);
+  assert.match(landing, /node install-codex\.mjs/);
+  const links = [...landing.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+  const zip = 'https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip';
+  assert.equal(links.filter(link => link === zip).length, 2);
+  for (const link of links.filter(link => /releases?\/|download|\.(zip|exe|pkg|mcpb)/i.test(link))) {
+    assert.ok(link === zip || link === 'https://github.com/ltsg123/open-design/releases/latest', link);
+  }
   assert.doesNotMatch(landing, /Claude Desktop|Claude Code|\.mcpb/i);
   const shareHtml = '<!doctype html><html><body><h1>Share fixture</h1></body></html>';
   const upload = (origin, credential) => fetch(origin + 'share', {
@@ -123,25 +121,17 @@ try {
     assert.ok(!landing.includes(name));
     assert.equal((await fetch(oldRelease + name)).status, 404);
   }
-  await writeFile(sumsFile, portableSums + checksumLine(installerFiles[0]));
-  assert.doesNotMatch(await (await fetch(base)).text(), /-macos-arm64\.pkg/);
-  const nativeSums = portableSums + installerFiles.map(checksumLine).join('');
-  await writeFile(sumsFile, nativeSums);
-  const withNative = await (await fetch(base)).text();
-  for (const name of installerFiles) {
-    assert.ok(!withNative.includes(name));
-    assert.equal(await (await fetch(oldRelease + name)).text(), 'release material');
-  }
   assert.doesNotMatch(landing, /Install-Codex\.(cmd|command)/i);
-  const updateFile = await fetch(oldRelease + 'update.json');
-  assert.equal(updateFile.status, 200);
-  assert.match(updateFile.headers.get('content-type'), /application\/json/);
-  const archive = await fetch(oldRelease + 'design-canvas-1.2.0.zip');
-  assert.match(archive.headers.get('content-disposition'), /attachment/);
-  assert.equal(archive.headers.get('cache-control'), 'no-store');
-  assert.equal(await archive.text(), 'archive');
-  assert.equal(await (await fetch(oldRelease + 'SHA256SUMS')).text(), nativeSums);
-  assert.equal((await fetch(oldRelease + 'design-canvas-1.2.0.mcpb')).status, 404);
+  for (const method of ['GET', 'HEAD']) {
+    const archive = await fetch(oldRelease + 'design-canvas-1.2.0.zip', { method, redirect: 'manual' });
+    assert.equal(archive.status, 302);
+    assert.equal(archive.headers.get('location'), zip);
+    assert.equal(archive.headers.get('cache-control'), 'no-store');
+    assert.equal(await archive.text(), '');
+    for (const name of ['design-canvas-1.3.0.zip', 'design-canvas-1.2.0.mcpb', 'SHA256SUMS', 'update.json', ...installerFiles]) {
+      assert.equal((await fetch(oldRelease + name, { method, redirect: 'manual' })).status, 404);
+    }
+  }
   const manifest = await fetch(base + 'latest.json');
   assert.match(manifest.headers.get('content-type'), /application\/json/);
   assert.equal(manifest.headers.get('cache-control'), 'no-store');
@@ -158,14 +148,8 @@ try {
   }
   await writeFile(join(tmp, 'releases/CURRENT'), '1.10.0\n');
   assert.deepEqual(await (await fetch(base + 'latest.json')).json(), { version: '1.10.0' });
-  assert.match(await (await fetch(base)).text(), /版本 1\.3\.2/);
+  assert.match(await (await fetch(base)).text(), /v1\.3\.2/);
   assert.match(await (await fetch(base + 'feedback?v=1.2.0')).text(), /新版 1\.3\.2 已发布/);
-  assert.equal(await (await fetch(base + 'releases/1.10.0/design-canvas-1.10.0.zip')).text(), 'new archive');
-  for (const name of ['design-canvas-1.2.0.zip', 'design-canvas-1.2.0.mcpb', 'SHA256SUMS', 'update.json', ...installerFiles]) {
-    for (const method of ['GET', 'HEAD']) {
-      assert.equal((await fetch(oldRelease + name, { method })).status, 404);
-    }
-  }
   const data = { version: '1.1.0', category: '使用问题', title: '窗口大小', description: '拖动窗口后观察到的现象。' };
   const post = (fields, origin='https://portal.example') => fetch(base + 'feedback', { method: 'POST', redirect: 'manual', headers: { Origin: origin }, body: new URLSearchParams(fields) });
   assert.equal((await post(data, 'https://external.example')).status, 403);
