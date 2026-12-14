@@ -181,10 +181,17 @@ try {
   assert.ok(Date.parse(createdAt)); assert.deepEqual(stored, { id, ...data });
   assert.equal((await fetch(base + 'reports/' + file)).status, 404);
   assert.equal((await fetch(base + 'releases/1.2.0/' + file)).status, 404);
-  for (let i=3;i<20;i++) assert.equal((await post(data)).status,303);
-  const limited = await post(data);
-  assert.equal(limited.status,429);
-  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  // Two invalid same-origin submissions and one receipt used three slots.
+  // Simultaneous submissions must share the remaining hourly quota.
+  const batch = await Promise.all(Array.from({ length: 18 }, () => post(data)));
+  const receipts = batch.filter(r => r.status === 303);
+  const limited = batch.filter(r => r.status === 429);
+  assert.equal(receipts.length, 17);
+  assert.equal(limited.length, 1);
+  assert.ok(Number(limited[0].headers.get('retry-after')) > 0);
+  const files = receipts.map(r => r.headers.get('location').split('/').at(-1) + '.json');
+  assert.deepEqual((await readdir(join(tmp, 'private'))).sort(), [file, ...files].sort());
+  assert.equal((await post(data)).status, 429);
   const readOnly = await start('', '0');
   assert.equal((await upload(readOnly, token)).status, 403);
   assert.equal(await (await fetch(readOnly + 'share/' + shareResult.id)).text(), shareHtml);

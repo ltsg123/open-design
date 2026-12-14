@@ -210,6 +210,13 @@ async function secondOpen({ ui, open, tool, data }, delayedAck) {
   const [ab] = await project.add('Shared');
   const before = (await project.read()).artboards[0];
   const child = canvasDriver(ui, true);
+  const frame = child.frame(ab.id);
+  const board = child.board(ab.id);
+  const viewport = child.q('.canvas-viewport');
+  const at = (x, y) => `parseFloat(${board}.style.left) === ${x} &&
+    parseFloat(${board}.style.top) === ${y} && !${viewport}.hasAttribute('data-canvas-gesture')`;
+  const persisted = (x, y) => saved(project.read, p => p.artboards.some(b => b.id === ab.id && b.x === x && b.y === y));
+  const moved = { x: before.x + 51, y: before.y + 32 };
   let release;
   const held = new Promise(resolve => { release = resolve; });
   let polls = 0;
@@ -220,26 +227,31 @@ async function secondOpen({ ui, open, tool, data }, delayedAck) {
       await ui.send('Page.navigate', { url: host + '/?live' });
       await ui.waitFor('window.fixture?.ready');
       await ui.evaluate(`window.fixture.open('${projectId}')`);
-      await ui.waitFor(`!!${child.frame(ab.id)}`);
-      await ui.frameBounds(child.frame(ab.id));
+      await ui.waitFor(`${frame} && ${child.doc}.defaultView.framesReady.has(${frame}.contentWindow)`);
+      await ui.frameBounds(frame);
       await saved(async () => polls, n => n > 0);
       const opened = await data('open_design_canvas',{ projectId });
       assert.equal(opened.projectId, projectId);
-      const x = `parseFloat(${child.board(ab.id)}.style.left)`;
-      await child.drag(await child.point(child.frame(ab.id)), 51, 32);
-      await ui.waitFor(`${x} === ${before.x+51}`);
+      await child.drag(await child.point(frame), 51, 32);
+      await ui.waitFor(at(moved.x, moved.y));
       if (!delayedAck) release();
-      await saved(project.read,p=>p.artboards[0].x === before.x+51);
-      if (delayedAck) {
-        // The server has committed the drag. Let the poll report the new
-        // revision before the save reply reaches the editor. The next poll
-        // proves the first one was handled, without relying on a sleep.
-        release();
-        await saved(async () => polls, n => n >= 2);
-        acknowledge();
-      }
+      await persisted(moved.x, moved.y);
+      if (delayedAck) release();
+      // A second poll proves the editor handled the first reply. In the
+      // delayed case that reply reports a revision the save hasn't confirmed.
+      await saved(async () => polls, n => n >= 2);
+      acknowledge();
       await child.key('z','KeyZ',2);
-      await saved(project.read,p=>p.artboards[0].x === before.x);
+      await ui.waitFor(at(before.x, before.y));
+      await persisted(before.x, before.y);
+      if (!delayedAck) {
+        for (const [action, pos] of [['Redo', moved], ['Undo', before]]) {
+          await child.click(child.q('button[aria-label^="Zoom,"]'));
+          await child.menu(action);
+          await ui.waitFor(at(pos.x, pos.y));
+          await persisted(pos.x, pos.y);
+        }
+      }
       await project.add('Remote edit');
       await ui.waitFor(`${child.doc}.body.innerText.includes('Remote edit')`);
       await child.click(child.q('button[aria-label^="Zoom,"]'));
