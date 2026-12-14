@@ -49,8 +49,18 @@ export async function openChromePage(chrome, profile) {
     });
   }
   async function close() {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    await exited;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    // Let Chrome drain profile writes and shut down its children before the
+    // fixture removes the directory. Bound the wait for a hung browser.
+    const fallback = setTimeout(() => child.kill('SIGKILL'), 5000);
+    try {
+      if (child.stdio[3].writable) {
+        child.stdio[3].write(JSON.stringify({ id: ++nextId, method: 'Browser.close' }) + '\0');
+      }
+      await exited;
+    } finally {
+      clearTimeout(fallback);
+    }
   }
   try {
     const { targetId } = await call('Target.createTarget', { url: 'about:blank' });

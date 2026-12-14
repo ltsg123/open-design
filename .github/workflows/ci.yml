@@ -23,7 +23,22 @@ jobs:
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: google-chrome --version
-      - run: npm test
+      - name: Run regression suite
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/regression.log"
+          if ! npm test 2>&1 | tee "$log"; then
+            python3 - "$log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+          start = next((i for i, line in enumerate(lines) if line.startswith(('FAIL ', 'Error:', 'AssertionError', 'TypeError:'))), max(len(lines) - 14, 0))
+          message = '\n'.join(lines[start:start+14])[:2200]
+          print('::error title=Regression failed::' + message.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PY
+            exit 1
+          fi
       - run: python3 scripts/test-feedback-archive.py
       - name: Package and verify the release ZIP and marketplace
         run: |

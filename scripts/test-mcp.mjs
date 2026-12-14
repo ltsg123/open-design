@@ -506,5 +506,5 @@ try {
   process.exitCode = 1;
 } finally {
   proc.kill();
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5 });
 }

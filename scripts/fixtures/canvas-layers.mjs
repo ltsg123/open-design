@@ -171,7 +171,16 @@ export async function testCanvasLayers(browser, browserUrl, tool, blank) {
     write: async items => {window.layerClipboard=items}, read: async () => window.layerClipboard || []
   } })`);
   const a = await point('note-a', .16), b = await point('note-b'), shape = await point('layer-shape', .92, .55);
-  const overlap = await point('note-a', .72, .44);
+  // Font metrics change the note height across platforms. Test the same point
+  // inside all three objects before and after each stacking command.
+  const overlap = await evaluate(`(() => {
+    const boxes = [${layer('note-a')}, ${layer('layer-shape')}, ${layer('layer-text')}]
+      .map(el => el.getBoundingClientRect());
+    const left = Math.max(...boxes.map(b => b.left)), top = Math.max(...boxes.map(b => b.top));
+    const right = Math.min(...boxes.map(b => b.right)), bottom = Math.min(...boxes.map(b => b.bottom));
+    return right - left > 2 && bottom - top > 2 ? {x:(left+right)/2, y:(top+bottom)/2} : null;
+  })()`);
+  assert.ok(overlap, 'The note, rectangle and text must share a visible hit area');
   assert.equal(await evaluate(hit(overlap)), 'note-a');
   await choose(a,'Copy properties');
   await choose(b,'Paste properties');
