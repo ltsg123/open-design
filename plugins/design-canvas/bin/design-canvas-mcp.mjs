@@ -33808,7 +33808,7 @@ var require_websocket_server = __commonJS({
 });
 
 // package.json
-var version = "1.3.11";
+var version = "1.3.12";
 var package_default = {
   name: "open-design",
   private: true,
@@ -45624,7 +45624,7 @@ var feedbackUrl = new URL(REPOSITORY_URL + "/issues/new");
 feedbackUrl.searchParams.set("title", "[v" + RELEASE_VERSION + "] ");
 function feedbackDocument(details) {
   return {
-    name: `design-canvas-feedback-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.md`,
+    name: `open-design-feedback-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.md`,
     markdown: `# Open Design \u4F7F\u7528\u53CD\u9988
 
 \u63D2\u4EF6\u7248\u672C\uFF1A${RELEASE_VERSION}
@@ -46360,7 +46360,7 @@ var WRITES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false
 var TOOL_DEFINITIONS = [
   {
     name: "open_design_canvas",
-    title: "Open the design canvas",
+    title: "Open Design",
     description: "Open the live Open Design editor in the desktop chat side panel. Call it once at the start of a design task; afterwards every write refreshes the open canvas automatically.",
     inputSchema: {
       type: "object",
@@ -47512,7 +47512,7 @@ async function main() {
   await server.connect(new StdioServerTransport());
 }
 main().catch((err2) => {
-  console.error("[design-canvas] Fatal error:", err2);
+  console.error("[Open Design] Fatal error:", err2);
   process.exit(1);
 });
 /*! Bundled license information:
