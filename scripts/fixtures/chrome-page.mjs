@@ -14,6 +14,8 @@ export const chromeExecutable = process.env.CHROME_PATH || [
 /** Drive local fixtures in an isolated browser over its private DevTools pipe. */
 export async function openChromePage(chrome, profile) {
   const child = spawn(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+    '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--no-default-browser-check', '--disable-component-update',
     '--use-mock-keychain', '--password-store=basic', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const exited = once(child, 'exit');
   let nextId = 0;
@@ -38,7 +40,7 @@ export async function openChromePage(chrome, profile) {
         pending.delete(id);
         const phase = params.awaitPromise ? ' (waiting for page promise)' : '';
         reject(new Error(`Timed out calling ${method}${phase}`));
-      }, 10000);
+      }, method === 'Target.createTarget' ? 30000 : 10000);
       pending.set(id, ({ error, result }) => {
         clearTimeout(timer);
         pending.delete(id);

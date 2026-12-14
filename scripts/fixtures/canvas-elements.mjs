@@ -212,6 +212,11 @@ export async function testElements({ open, data, ui }) {
   await click(title('收起检视器'));
   console.log('PASS container toolbar and inspector: border, radius, padding, lock, layout, fill, effects and applied CSS');
 
+  // A non-overlay scrollbar can occupy part of the 620px artboard on Linux.
+  // Compare against the original element, independent of the viewport and zoom.
+  const originalWidth = await evaluate('window.info.rect.width');
+  assert.ok(originalWidth > 580 && originalWidth <= 620, 'Selected the full-width card: ' + originalWidth);
+  const scaled = ratio => waitFor(`Math.abs(window.info.rect.width - ${originalWidth * ratio}) < 2`);
   for (const keep of [false,true]) {
     await press(await point(frame(ab.id), .04,.8),'right');
     await menu('Scale…');
@@ -226,15 +231,15 @@ export async function testElements({ open, data, ui }) {
     } catch (err) {
       throw Error(`Scale ${keep ? 'apply' : 'cancel'} started at ${screenWidth}px, got ${await evaluate(`${q('#element-scale')}?.value`)}. ${err.message}`);
     }
-    await waitFor('Math.abs(window.info.rect.width - 558) < 2');
+    await scaled(.9);
     if (!keep) {
       await replace(q('#element-scale'),'80%');
-      await waitFor('Math.abs(window.info.rect.width - 496) < 2');
+      await scaled(.8);
     }
     await ui.frameBounds(q('#element-scale'));
     await click(title(keep ? 'Done (' : 'Cancel ('));
     await waitFor(`!${q('#element-scale')}`);
-    await waitFor(`Math.abs(window.info.rect.width - ${keep ? 558 : 620}) < 2`);
+    await scaled(keep ? .9 : 1);
   }
   assert.deepEqual(await evaluate('window.errors'), []);
   console.log('PASS element scale handle drag, cancel and apply');
