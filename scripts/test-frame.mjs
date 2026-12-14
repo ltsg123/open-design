@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromeExecutable as chrome, openChromePage } from './fixtures/chrome-page.mjs';
 import { testPrototypeReset } from './fixtures/prototype-reset.mjs';
+import { testVisualFidelity } from './fixtures/visual-fidelity.mjs';
 import { testEmbeddedHost } from './fixtures/embedded-host.mjs';
 import { testReleaseNoticeHost } from './fixtures/release-notice.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -134,6 +135,7 @@ try {
   await testEmbeddedHost(browser);
   await testReleaseNoticeHost(browser);
   await testPrototypeReset(browser);
+  await testVisualFidelity(browser, dir);
 } finally {
   await browser?.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 3 });

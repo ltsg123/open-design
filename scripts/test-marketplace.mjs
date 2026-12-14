@@ -16,7 +16,10 @@ const plugin = path.join(market, catalog.plugins[0].source.path);
 const manifest = JSON.parse(await fs.readFile(path.join(plugin, '.codex-plugin/plugin.json')));
 assert.equal(catalog.plugins[0].name, manifest.name);
 assert.equal(manifest.interface.displayName, 'Open Design');
-assert.match(await fs.readFile(path.join(plugin, manifest.skills, 'design-canvas/SKILL.md'), 'utf8'), /open_design_canvas/);
+const skill = await fs.readFile(path.join(plugin, manifest.skills, 'design-canvas/SKILL.md'), 'utf8');
+assert.match(skill, /open_design_canvas/);
+assert.match(skill, /Use only when the user requests Open Design/);
+assert.doesNotMatch(skill, /any web page|warm editorial|genuinely different|avoid AI tropes|#[a-f0-9]{6}\b/i);
 assert.equal(manifest.version, JSON.parse(await fs.readFile(path.join(root, 'package.json'))).version);
 const { mcpServers } = JSON.parse(await fs.readFile(path.join(plugin, manifest.mcpServers)));
 const config = mcpServers.design_canvas;
@@ -34,6 +37,7 @@ try {
     DESIGN_CANVAS_DISABLE_UPDATE_CHECK: '1', CODEX_MCP_NODE_PATH: process.execPath, PATH: windows ? process.env.SystemRoot + '\\System32' : '/bin:/usr/bin',
   } };
   await client.connect(new StdioClientTransport(launch));
+  assert.equal(client.getInstructions(), undefined, 'Marketplace installation must not inject global instructions');
   assert.equal(client.getServerVersion().version, manifest.version);
   const tools = (await client.listTools()).tools;
   assert.ok(tools.some(tool => tool.name === 'open_design_canvas'));

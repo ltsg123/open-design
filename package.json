@@ -1,7 +1,7 @@
 {
   "name": "open-design",
   "private": true,
-  "version": "1.3.12",
+  "version": "1.3.13",
   "description": "An editable HTML canvas for Codex. Compare designs, move elements, annotate and export locally.",
   "type": "module",
   "scripts": {

@@ -71,6 +71,7 @@ async function smoke(command, args, env, native = true) {
   const transport = new StdioClientTransport({ command, args, env, cwd: temp, stderr: 'inherit' });
   try {
     await client.connect(transport);
+    assert.equal(client.getInstructions(), undefined, 'ZIP installation must not inject global instructions');
     assert.equal(client.getServerVersion().version, version);
     const tool = (await client.listTools()).tools.find(tool => tool.name === 'open_design_canvas');
     const uri = tool._meta.ui.resourceUri;

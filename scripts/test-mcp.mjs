@@ -108,7 +108,7 @@ try {
     capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } },
     clientInfo: { name: 'Codex', version: '1.0.0' },
   });
-  assert(/read_artboard/.test(init.result.instructions || ''), 'Server instructions missing from initialize');
+  assert(init.result.instructions === undefined, 'Open Design must not send global instructions on connect');
   proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 
   const { tools } = (await rpc('tools/list', {})).result;
@@ -119,6 +119,12 @@ try {
     assert(byName.has(n), `Missing tool ${n}`);
     assert(!byName.get(n)._meta?.ui?.visibility, `${n} must be visible to the model`);
   }
+  const visible = JSON.stringify(tools.filter(t => !t._meta?.ui?.visibility));
+  assert(!/any web page|start of a design task|genuinely different|warm editorial|gradient washes|avoid AI tropes|declare a few|#[a-f0-9]{6}\b/i.test(visible),
+    'Canvas tool descriptions must not prescribe a design style, palette, workflow or number of concepts');
+  assert(/user requests a canvas/.test(byName.get('open_design_canvas').description), 'Canvas opening must stay scoped');
+  assert(!byName.get('create_artboards').inputSchema.properties.artboards.items.required.includes('tweaks'),
+    'Tweak controls must remain optional');
   for (const n of appTools) {
     assert(byName.has(n), `Missing tool ${n}`);
     assert(byName.get(n)._meta?.ui?.visibility?.[0] === 'app', `${n} must be app-only`);
@@ -136,7 +142,7 @@ try {
   const presentation = resource.result.contents[0]._meta?.['openai/ui'];
   assert(presentation?.preferredDisplayMode === 'fullscreen' && presentation.availableDisplayModes.includes('inline'),
     'Canvas resource must prefer the side panel and support compact inline presentation');
-  console.log(`PASS handshake: instructions, ${modelTools.length} model tools, ${appTools.length} app-only tools, canvas view`);
+  console.log(`PASS handshake: no global instructions, ${modelTools.length} model tools, ${appTools.length} app-only tools, canvas view`);
 
   await testUpdateCheck(tmpRoot, init.result.serverInfo.version);
   await testSessionIsolation(serverBundle, appHtml, tmpRoot);
@@ -288,7 +294,8 @@ try {
   const board2 = (await tool('app_get_board', { projectId })).structuredContent.project;
   const handEdited = {
     ...board2,
-    artboards: board2.artboards.map((a) => (a.id === ed.id ? { ...a, html: a.html.replace('<h1>v2</h1>', '<h1>Hand title</h1>') } : a)),
+    artboards: board2.artboards.map((a) => (a.id === ed.id ? { ...a, html: a.html
+      .replace('<h1>v2</h1>', '<h1>Hand title</h1>').replace('--accent: #B4532A;', '--accent: #4D10FB;') } : a)),
   };
   const saved = await tool('app_save_board', { project: handEdited });
   assert(saved.structuredContent.ok, 'app_save_board failed');
@@ -297,6 +304,12 @@ try {
   const stale = await tool('update_artboard', { projectId, artboardId: ed.id, baseVersion: 2, html: page('Editorial', '<h1>clobber</h1>') });
   assert(stale.isError, 'Write based on an old version must be refused');
   assert((await tool('read_artboard', { projectId, artboardId: ed.id })).structuredContent.html.includes('Hand title'), 'Hand edit was lost');
+
+  const renamed = await tool('update_artboard', { projectId, artboardId: ed.id, title: 'Renamed' });
+  assert(renamed.structuredContent.htmlVersion === 3, 'Renaming a board must not rewrite hand-edited CSS');
+  const afterRename = (await tool('read_artboard', { projectId, artboardId: ed.id })).structuredContent;
+  assert(afterRename.html === afterHand.structuredContent.html && afterRename.html.includes('--accent: #4D10FB;'),
+    'A rename must preserve the original CSS and markup');
 
   // a tweak value change keeps the "edited by hand" flag
   const tweakOnly = await tool('update_artboard', { projectId, artboardId: ed.id, tweakValues: [{ key: 'accent', value: '#1F5F8B' }, { key: 'theme', value: 'dark' }] });

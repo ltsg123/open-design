@@ -16,7 +16,6 @@ import { createBoardStore, resolveDataDir } from './boardStore';
 import { createCanvasState } from './canvasState';
 import { APP_URI, TOOL_DEFINITIONS, ToolContext, handleToolCall } from './canvasTools';
 import { createBrowserBridge, openInBrowser } from './browserBridge';
-import { SERVER_INSTRUCTIONS } from './instructions';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,9 +55,10 @@ const state = createCanvasState(DATA_DIR);
 const serverBuild = createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 16);
 const bridge = createBrowserBridge({ dataDir: DATA_DIR, serverBuild, readAppHtml, toolContext: { store, state } });
 
+// Initialization can reach every conversation. Keep canvas-specific guidance on the tools.
 const server = new Server(
   { name: 'design-canvas', title: 'Open Design', version: releaseVersion },
-  { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
+  { capabilities: { tools: {}, resources: {} } },
 );
 
 function clientShowsAppViews(): boolean {

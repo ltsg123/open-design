@@ -10,6 +10,6 @@
     "category": "Design",
     "developerName": "Open Design Contributors",
     "logo": "./assets/logo.svg",
-    "defaultPrompt": ["打开 Open Design", "用 Open Design 画两个落地页方案"]
+    "defaultPrompt": ["打开 Open Design", "把现有设计原样放到 Open Design 画布上"]
   }
 }

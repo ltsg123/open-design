@@ -20,6 +20,8 @@ An editable HTML canvas for Codex. Compare two concepts side by side, drag the t
 
 ## Try it
 
+**Bring your own design.** Starting with 1.3.13, connecting Open Design sends no global design instructions. Keep your existing design system, references and workflow. Try “Show this HTML in Open Design at its original size and change just the headline.” External assets and fonts may be unavailable in the sandbox. Use Play for scripted interactions.
+
 > Use Open Design to create a poster and a menu for a morning coffee shop. Use blue and cream with a smiling orange cup.
 
 Use the side panel in a compatible desktop host, or ask Codex to open the canvas in a browser. Drag a title bar to move a board, double-click text to edit it, or select an element to comment. Export an HTML page, PNG, PDF or project ZIP. Raster and PDF exports require Chrome, Chromium or Edge. The interface currently uses Chinese and English labels.

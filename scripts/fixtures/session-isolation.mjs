@@ -49,6 +49,7 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     // Deliberately re-opening a saved project remains possible in any connection.
     await data(second('open_design_canvas', { projectId: aId }, b));
     assert.equal((await open(first, b)).projectId, aId);
+
     const anonymousA = await open(first);
     await data(first('create_artboards', create));
     const anonymousB = await open(first);
@@ -57,6 +58,41 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     assert.equal((await first('create_artboards', create)).isError, true);
     assert.equal((await data(first('create_artboards', { ...create, projectId: anonymousB.projectId }))).projectId, anonymousB.projectId);
     console.log('PASS project isolation across shared and separate MCP sessions, reconnection, explicit reopening and anonymous hosts');
+
+    // An ordinary document must survive opening, joining and editing without a theme or extra boards.
+    const { projectId } = await open(first, { threadId: 'preserve-source' });
+    const html = '<!doctype html><html><head><style>body{color:var(--accent,#9def11);background:linear-gradient(20deg,navy,black)}h1{font:italic 25px Georgia}</style></head><body data-surface="custom"><h1>Original</h1></body></html>';
+    const request = { html, title: 'Original', width: 717, height: 333 };
+    const { created } = await data(first('create_artboards', { projectId, artboards: [request] }));
+    assert.equal(created.length, 1);
+    const ref = { projectId, artboardId: created[0].id };
+    const read = async (client, id = ref) => data(client('read_artboard', id));
+    const initial = await read(first);
+    assert.equal(initial.html, html);
+    assert.deepEqual([initial.width, initial.height, initial.tweakControls, initial.tweaks], [717, 333, [], {}]);
+    assert.equal((await data(second('open_design_canvas', { projectId }, b))).artboardCount, 1);
+    assert.deepEqual(await read(second), initial);
+    const edited = html.replace('Original', 'Revised');
+    await data(second('update_artboard', { ...ref, html: edited, baseVersion: initial.htmlVersion, summary: 'Change text' }));
+    assert.equal((await read(first)).html, edited);
+
+    const remote = html.replace('</style>', 'h1{background:url(https://example.invalid/art.jpg)}</style>')
+      .replace('</body>', '<img src="https://example.invalid/cover.png"></body>');
+    const assets = await data(first('create_artboards', { projectId, artboards: [{ title: 'Assets', html: remote }] }));
+    assert.ok(assets.warnings.some(w => w.includes('<img>')) && assets.warnings.some(w => w.includes('CSS')));
+    assert.doesNotMatch(assets.warnings.join(' '), /placeholder|drop the library|replace with/i);
+    assert.equal((await read(second, { projectId, artboardId: assets.created[0].id })).html, remote);
+
+    // A complete document replacing the untouched manual demo must not inherit its CSS variables.
+    const { project } = await data(first('app_create_project', {}));
+    const starter = { projectId: project.id, artboardId: project.artboards[0].id };
+    const base = await read(first, starter);
+    assert.ok(base.tweakControls.length);
+    await data(first('update_artboard', { ...starter, html, baseVersion: base.htmlVersion, summary: 'Replace sample' }));
+    const replaced = await read(second, starter);
+    assert.equal(replaced.html, html);
+    assert.deepEqual([replaced.tweakControls, replaced.tweaks], [[], {}]);
+    console.log('PASS source, size and styles preserved on first use, second client, text edit and sample replacement');
   } finally {
     await Promise.all(clients.map(client => client.close()));
   }

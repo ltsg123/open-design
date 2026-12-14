@@ -58,7 +58,13 @@ AI 调用 `open_design_canvas` 时，服务会在 `127.0.0.1:7457`（被占用�
 | `app_save_feedback` | 画布界面 | 把用户填写的离线反馈保存为 Markdown |
 | `app_reveal_file` / `app_copy_clipboard` / `app_copy_png` | 画布界面 | 在 Finder 中显示文件、写系统剪贴板 |
 
-AI 的完整工作方式写在服务的 `instructions` 里（`server/instructions.ts`），每个 MCP 应用连接时都会收到。
+### 保留设计原貌
+
+MCP 初始化不发送 `instructions`。工具说明只描述画布操作、输入输出和运行限制。仅在用户要求使用画布或继续编辑画稿时使用插件技能。避免在工具说明、技能或返回消息里规定风格、颜色、排版、方案数量或设计流程。
+
+传入原稿时保留视口尺寸，省略 `tweaks` 即可按原文存储新画板。有意提供可调控件时，初始值应与原设计一致。外部资源在沙箱里可能不可用，请保留原稿并说明受限内容。编辑和缩略图模式会暂停作者脚本，交互请在播放模式下验证。
+
+`npm run test:mcp` 检查初始化、首次创建、第二个会话加入、修改和替换示例画板。`npm run test:frame` 在同一浏览器和相同视口中将两份静态原稿与三种画板模式的截图逐一比对。测试验证插件行为，模型自由生成的结果仍可能随对话而变化。
 
 ## 项目结构
 
@@ -70,7 +76,6 @@ src/
 server/
   mcpServer.ts               MCP Server 入口
   canvasTools.ts             工具定义与处理
-  instructions.ts            发给 AI 的工作方式
   boardStore.ts              画布存储（每个画板一个 HTML 文件）
   canvasState.ts             AI 最近操作、你当前的视图
   browserBridge.ts           本机浏览器画布页

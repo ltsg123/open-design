@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   ArtboardItem,
   CanvasHeadingItem,
@@ -14,7 +15,7 @@ import {
 import { stickyPalette } from '../src/utils/stickyColors';
 import { getProjectPages, syncProjectPages } from '../src/utils/pageHelpers';
 import { publishPreview } from './previewPublisher';
-import { TWEAK_KEY_PATTERN, buildStarterArtboardHtml, resolveTweakValues, syncTweaksIntoHtml, STARTER_TWEAK_CONTROLS } from '../src/data/templates';
+import { EDITMODE_REGEX, TWEAK_KEY_PATTERN, buildStarterArtboardHtml, resolveTweakValues, syncTweaksIntoHtml, STARTER_TWEAK_CONTROLS } from '../src/data/templates';
 import { createUpdateChecker } from './updateCheck';
 import { canInstallUpdate, installUpdate, isUpdatePrepared } from './updateInstall';
 import { BoardStore, safeFileName, safeId } from './boardStore';
@@ -71,19 +72,19 @@ const MAX_NOTES_PER_CALL = 6;
 const tweakControlSchema = {
   type: 'object',
   description:
-    'One design lever. CSS reads it as var(--<key>); enum/boolean also set data-<key> on <body> (e.g. body[data-theme="dark"]).',
+    'Optional control that writes a CSS variable --<key>. Enum and boolean controls also set data-<key> on <body>.',
   properties: {
-    key: { type: 'string', description: 'kebab-case, e.g. "accent", "density", "theme"' },
+    key: { type: 'string', description: 'Unique kebab-case key' },
     label: { type: 'string', description: 'Short label shown in the Tweaks panel' },
     editor: { type: 'string', enum: TWEAK_EDITORS },
     default: {
       type: 'string',
-      description: 'Default value as text: "#D97757", "12", "1.0", "true", or one of options',
+      description: 'Initial value as text. Match the existing design value.',
     },
     options: {
       type: 'array',
       items: { type: 'string' },
-      description: 'enum: the allowed values. color: 3–4 hex swatches (optional).',
+      description: 'Allowed enum values or optional color swatches.',
     },
     min: { type: 'number' },
     max: { type: 'number' },
@@ -97,27 +98,27 @@ const tweakControlSchema = {
 const artboardInputSchema = {
   type: 'object',
   properties: {
-    title: { type: 'string', description: 'Name strip shown above the frame, e.g. "A · Warm editorial"' },
-    fileName: { type: 'string', description: 'e.g. "home-editorial.html" (made unique if taken)' },
+    title: { type: 'string', description: 'Name shown above the frame.' },
+    fileName: { type: 'string', description: 'HTML file name (made unique if taken).' },
     html: {
       type: 'string',
       description:
-        'One complete, self-contained HTML document. CSS in <style>. No external resources except a Google Fonts css2 <link>.',
+        'One HTML document. Embed the original styles and assets for offline display. Report unavailable resources without substituting artwork.',
     },
     kind: {
       type: 'string',
       enum: ['page', 'fixed'],
-      description: '"page": fluid web page / dashboard laid out at width (default for desktop). "fixed": device screen, poster, social image.',
+      description: 'Frame type. Defaults to page for desktop and fixed for mobile or tablet.',
     },
     device: {
       type: 'string',
       enum: ['desktop', 'tablet', 'mobile'],
       description: 'Size preset: desktop 1440×1024, tablet 834×1194, mobile 390×844.',
     },
-    width: { type: 'number', description: 'Frame width in px (overrides device)' },
-    height: { type: 'number', description: 'Frame height in px. For a page: its full height at this width, never clipped.' },
+    width: { type: 'number', description: 'Original viewport width in px, 200–4000. Overrides device.' },
+    height: { type: 'number', description: 'Original viewport height in px, 200–12000. Overrides device.' },
     recommended: { type: 'boolean' },
-    tweaks: { type: 'array', maxItems: 12, items: tweakControlSchema },
+    tweaks: { type: 'array', maxItems: 12, items: tweakControlSchema, description: 'Only for requested interactive controls. Omit to keep the HTML unchanged.' },
   },
   required: ['title', 'html'],
 };
@@ -145,11 +146,11 @@ export const TOOL_DEFINITIONS = [
     name: 'open_design_canvas',
     title: 'Open Design',
     description:
-      'Open the live Open Design editor in the desktop chat side panel. Call it once at the start of a design task; afterwards every write refreshes the open canvas automatically.',
+      'Open or resume the Open Design side panel when the user requests a canvas. Reuse the returned projectId for work on that canvas. Writes refresh the view automatically.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string', description: 'Canvas to show. Pass the projectId returned in this chat to reopen it. Omit when starting a design in a new chat.' },
+        projectId: { type: 'string', description: 'Saved canvas to reopen. Omit for the current conversation’s canvas.' },
         focusArtboardId: { type: 'string', description: 'Artboard to pan to.' },
         openInBrowser: { type: 'boolean', description: 'Set true only in a terminal session when the person requests a browser canvas.' },
       },
@@ -161,7 +162,7 @@ export const TOOL_DEFINITIONS = [
     name: 'create_artboards',
     title: 'Create artboards',
     description:
-      'Add 1–6 artboards side by side in a new row of the canvas (optionally under a section title, with short sticky notes below). For exploration, send 2–4 genuinely different directions in one call.',
+      'Display the requested HTML artboards in Open Design, preserving the design and its dimensions. Each call adds a row of up to six boards.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -197,7 +198,7 @@ export const TOOL_DEFINITIONS = [
     name: 'update_artboard',
     title: 'Update artboard',
     description:
-      'Change one artboard: replace its HTML (needs baseVersion = the htmlVersion you read), rename it, resize it, redefine its tweaks or set tweak values.',
+      'Apply only requested changes to one Open Design artboard. Preserve the rest of the design and manual edits. HTML replacement requires baseVersion from read_artboard.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -244,7 +245,7 @@ export const TOOL_DEFINITIONS = [
     name: 'get_canvas_feedback',
     title: 'Get canvas feedback',
     description:
-      'What the person is doing on the canvas: what they have selected right now, their open comments, which artboards they edited by hand, tweak values, and sticky notes. Call it when they say "this", "the selected one", or mention comments.',
+      'Read the current selection, open comments, manual edit status, tweak values and sticky notes for an Open Design canvas.',
     inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } },
     annotations: READ_ONLY,
   },
@@ -447,17 +448,20 @@ export function parseTweakControls(raw: unknown, where: string): { controls?: Tw
   return errors.length ? { errors } : { controls, errors };
 }
 
-/** Things the canvas will not load, so the agent can inline them instead of shipping a broken look. */
+/** Report preview limitations without recommending changes to the artwork. */
 export function externalResourceWarnings(html: string): string[] {
   const warnings: string[] = [];
   const scriptSrc = html.match(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi);
-  if (scriptSrc) warnings.push(`<script src> is not loaded (${scriptSrc.length}×): inline the script or drop the library`);
+  if (scriptSrc) warnings.push(`<script src> is not loaded (${scriptSrc.length}×)`);
   const links = Array.from(html.matchAll(/<link\b[^>]*rel\s*=\s*["']?stylesheet[^>]*>/gi)).map((m) => m[0]);
   const badLinks = links.filter((l) => !/fonts\.googleapis\.com\/css2?/i.test(l));
-  if (badLinks.length) warnings.push(`stylesheet <link> other than Google Fonts is not loaded (${badLinks.length}×): put the CSS in <style>`);
+  if (badLinks.length) warnings.push(`stylesheet <link> other than Google Fonts is not loaded (${badLinks.length}×)`);
   const imports = Array.from(html.matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/gi)).map((m) => m[1]);
-  if (imports.some((u) => !/fonts\.googleapis\.com/i.test(u))) warnings.push('@import of non-Google-Fonts CSS is not loaded: inline it');
-  if (/<img\b[^>]*\bsrc\s*=\s*["']?https?:/i.test(html)) warnings.push('remote <img> URLs are blocked: use inline SVG or a labelled placeholder');
+  if (imports.some((u) => !/fonts\.googleapis\.com/i.test(u))) warnings.push('@import of non-Google-Fonts CSS is not loaded');
+  if (/<img\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(html)) warnings.push('Remote <img> URLs are blocked in the canvas preview');
+  if (/\burl\(\s*["']?(?:https?:)?\/\/(?!fonts\.(?:gstatic|googleapis)\.com\/)/i.test(html)) {
+    warnings.push('Remote CSS assets may be blocked in the canvas preview');
+  }
   if (/<iframe\b/i.test(html)) warnings.push('<iframe> does not render on the canvas');
   return warnings;
 }
@@ -735,8 +739,14 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       }
       const parsed = parseTweakControls(args.tweaks, 'update_artboard');
       if (parsed.errors.length) return fail(`Not saved. Fix:\n- ${parsed.errors.join('\n- ')}`);
-      const controls = parsed.controls ?? ab.tweakControls ?? [];
-      const values: TweakValues = parsed.controls ? resolveTweakValues(controls, ab.tweaks) : { ...ab.tweaks };
+      // The manual starter's controls belong to its sample markup. Preserve controls during
+      // ordinary edits and on user-authored artboards, even when the agent omits their CSS block.
+      const needsBlock = html !== undefined && !EDITMODE_REGEX.test(html);
+      const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) &&
+        ab.originalHtml === buildStarterArtboardHtml('Main');
+      const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
+      const values: TweakValues = replacingSample || parsed.controls
+        ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
       const valueErrors: string[] = [];
       for (const pair of Array.isArray(args.tweakValues) ? (args.tweakValues as Record<string, unknown>[]) : []) {
         const control = controls.find((c) => c.key === pair.key);
@@ -751,7 +761,10 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       }
       if (valueErrors.length) return fail(`Not saved. Fix:\n- ${valueErrors.join('\n- ')}`);
 
-      const nextHtml = syncTweaksIntoHtml(html ?? ab.html, controls, values);
+      // Respect hand-edited CSS and body attributes during renames, resizes and text edits.
+      const updateTweaks = parsed.controls !== undefined || (Array.isArray(args.tweakValues) && args.tweakValues.length > 0);
+      const source = html ?? ab.html;
+      const nextHtml = needsBlock || updateTweaks ? syncTweaksIntoHtml(source, controls, values) : source;
       const next: ArtboardItem = {
         ...ab,
         title: str(args.title) || ab.title,
