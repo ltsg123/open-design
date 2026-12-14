@@ -76,6 +76,7 @@ export async function testElementMenu(browser, url) {
   }
   async function choose(label) {
     const button = menuItem(label);
+    await waitFor(`Boolean(${button})`);
     assert.equal(await evaluate(`Boolean(${button}) && !(${button}).disabled`), true, label + ' is available on ' + await frame("document.querySelector('[data-dc-sel]')?.outerHTML.slice(0,160)") + ' at ' + trace);
     const rect = await evaluate(`(() => { const b = ${button}; b.scrollIntoView({block:'nearest'}); return b.getBoundingClientRect().toJSON() })()`);
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -170,8 +171,8 @@ export async function testElementMenu(browser, url) {
     await run('#title', 'Wrap in ' + mode);
     await inside(`title.parentElement.style.display==='${mode}'`);
     // Hit the selected layout's own interior, away from its selection handles and child.
+    await open(':has(> #title)');
     trace = 'unwrap '+mode;
-    await click(...await point(':has(> #title)'), 'right');
     await choose('Ungroup');
     await inside("title.parentElement.tagName==='SECTION'");
   }

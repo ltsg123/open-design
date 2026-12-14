@@ -115,11 +115,27 @@ export async function testEntry({ open, tool, ui, size }) {
     await ui.click(ui.q('button[aria-label^="Zoom,"]'));
     await ui.menu(factor*100 + '%');
     const surface = ui.frame(first.id);
+    await ui.waitFor(`Math.abs(${surface}.getBoundingClientRect().width - ${first.width * factor}) < 1`);
     const r = await ui.frameBounds(surface);
     const x = `parseFloat(${layer}.style.left)`;
     const initial = await ui.evaluate(x);
-    await ui.drag({ x:r.left+r.width/2, y:Math.max(160,r.top+r.height/2) }, 60, 38);
-    await ui.waitFor(`Math.abs((${x} - ${initial}) * ${factor} - 60) <= 2`);
+    const start = { x:r.left+r.width/2, y:Math.max(160,r.top+r.height/2) };
+    const end = { x:start.x+60, y:start.y+38 };
+    const active = "document.querySelector('.canvas-viewport').hasAttribute('data-canvas-gesture')";
+    await ui.waitFor(`document.elementFromPoint(${start.x},${start.y}) === ${surface} && !${active}`);
+    await ui.mouse('mouseMoved', start);
+    await ui.mouse('mousePressed', start);
+    try {
+      // The hit is inside a sandboxed frame. Check that its pointerdown
+      // reached the parent, then verify both live movement and release.
+      await ui.waitFor(active);
+      await ui.mouse('mouseMoved', {x:start.x+30,y:start.y+19});
+      await ui.waitFor(`Math.abs((${x} - ${initial}) * ${factor} - 30) <= 2`);
+      await ui.mouse('mouseMoved', end);
+    } finally {
+      await ui.mouse('mouseReleased', end);
+    }
+    await ui.waitFor(`!${active} && Math.abs((${x} - ${initial}) * ${factor} - 60) <= 2`);
     await ui.key('z','KeyZ',2);
     await ui.waitFor(`${x} === ${initial}`);
   }
