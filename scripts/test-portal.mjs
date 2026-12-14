@@ -62,7 +62,10 @@ try {
   assert.equal(prompt.split('\n').length, 4);
   const previousNames = /\b(?:design[ _-]+canvas|canvas[ _-]+design)\b/i;
   assert.doesNotMatch(landing.replace(/<[^>]+>/g, ''), previousNames);
-  for (const file of ['README.md', 'README.en.md', 'docs/releases/v1.3.11.md']) {
+  const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const notes = (await readdir(join(root, 'docs/releases'))).filter(name => /^v\d+\.\d+\.\d+\.md$/.test(name));
+  assert.ok(notes.includes(`v${version}.md`), 'Missing release notes for ' + version);
+  for (const file of ['README.md', 'README.en.md', ...notes.map(name => 'docs/releases/' + name)]) {
     const guide = await readFile(join(root, file), 'utf8');
     assert.ok(guide.includes('Open Design') && guide.includes('docs/cli.md'), file);
     assert.doesNotMatch(guide, previousNames, file);
