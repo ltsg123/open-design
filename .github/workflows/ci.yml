@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: google-chrome --version
+      - run: npm test
+      - run: python3 scripts/test-feedback-archive.py
+      - name: Package and verify the release ZIP and marketplace
+        run: |
+          node scripts/package-github.mjs
+          npm run test:release
+          node scripts/test-marketplace.mjs
+          (cd dist-release/github && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: dist-release/github/
+          if-no-files-found: error
+          compression-level: 0
+
+  launch:
+    needs: test
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist-release/github
+      - shell: bash
+        run: mkdir -p dist-release/marketplace && tar -xzf dist-release/github/marketplace.tar.gz -C dist-release/marketplace
+      - run: node scripts/test-marketplace.mjs
+
+  release:
+    if: github.ref_type == 'tag' && github.repository == 'ltsg123/open-design'
+    needs: launch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-marketplace
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist-release/github
+      - name: Publish the tested catalog and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/release/publish-github.sh

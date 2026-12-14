@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { saved } from './canvas-driver.mjs';
+
+export async function testElements({ open, data, ui }) {
+  const { q, all, frame, press, click, title, button, menu, key, replace, waitFor, evaluate, send, drag, point } = ui;
+  const project = await open();
+  const { created: [ab] } = await data('create_artboards', { projectId: project.projectId, artboards: [{
+    title:'Styles', width:620, height:480, kind:'fixed',
+    html: `<!doctype html><html><head><style>body{margin:0}main{background:#ddd;display:flex;flex-direction:column;height:480px}
+      h1{margin:90px 80px 4px;font:32px Arial;color:#594;}p{font:18px Georgia;color:#415799}</style></head>
+      <body><main id="card"><h1 id="heading">Heading</h1><p>Second</p></main></body></html>`,
+    tweaks:[{key:'accent',label:'Accent',editor:'color',default:'#142536',options:['#142536','#ABCDEF']},
+      {key:'wide', label:'Wide',editor:'boolean',default:false}, {key:'name',label:'Name',editor:'text',default:'First'},
+      {key:'space',label:'Space',editor:'int',min:0,max:20,step:1,default:2}],
+  }] });
+  await send('Page.navigate', { url:project.url });
+  await waitFor(`!!${frame(ab.id)}`);
+  await ui.frameBounds(frame(ab.id));
+  await evaluate(`window.EyeDropper = class { async open(){return {sRGBHex:'#339955'}} };
+    window.addEventListener('message', ({data}) => {
+      if (data.type === 'select' || data.type === 'edited') window.info = data.info;
+    })`);
+  const bar = name => q(`[role=toolbar] button[title="${name}"]`);
+  const style = (name,value) => waitFor(`window.info?.styles.${name} === ${JSON.stringify(value)}`);
+  const escape = () => key('Escape');
+  const enter = async (expr, value) => { await replace(expr,value); await key('Enter'); };
+  const { field, compact, color, choose } = ui;
+  const checkColor = (prop, value) => waitFor(`window.info?.styles.${prop}.toUpperCase()==='${value}'`);
+  const comment = async () => {
+    await click(bar('添加批注'));
+    await click(q('button[aria-label="取消批注"]'));
+    await waitFor(`!${q('textarea[placeholder="写下批注…"]')}`);
+  };
+  const lock = async () => {
+    await click(bar('锁定'));
+    await waitFor('window.info.locked');
+    await click(bar('解锁'));
+    await waitFor('!window.info.locked');
+  };
+  await click(title('Tweaks · Styles'));
+  await click(q('[role=switch][aria-label=Wide]'));
+  await replace(q('input[aria-label=Name]'),'New');
+  await replace(q('input[aria-label=Space数值]'),'16');
+  await saved(project.read,p=>p.artboards[0].tweaks.space===16);
+  await click(q('input[aria-label=Space]'));
+  await saved(project.read,p=>p.artboards[0].tweaks.space===10);
+  await click(title('Accent'));
+  await click(q('[role=dialog] button[aria-pressed=false]'));
+  await saved(project.read,p=>p.artboards[0].tweaks.accent.toUpperCase()==='#ABCDEF');
+  await click(button('Custom'));
+  await click(q('[aria-label="Saturation and brightness"]'));
+  await waitFor(`Math.abs(${q('[aria-label="Saturation and brightness"]')}.ariaValueNow - 50)<=1`);
+  await click(q('input[aria-label=Hue]'));
+  await waitFor(`Math.abs(${q('input[aria-label=Hue]')}.value-180)<3`);
+  await click(q('input[aria-label=Alpha]'));
+  await saved(project.read,p=>/^#[0-9a-f]{6}80$/i.test(p.artboards[0].tweaks.accent));
+  await replace(q('input[aria-label="Alpha percent"]'),'100');
+  await click(title('Pick color from screen'));
+  await click(q('button[aria-label=Close]'));
+  await saved(project.read,p=>p.artboards[0].tweaks.wide && p.artboards[0].tweaks.name==='New' && p.artboards[0].html.includes('#339955'));
+  await click(title('收起检视器'));
+  console.log('PASS live Tweaks: boolean, text, theme swatch, custom color and simulated eyedropper');
+
+  const heading = () => point(frame(ab.id), .38, .22);
+  await press(await heading());
+  await waitFor("window.info?.selector === '#heading'");
+  await color(bar('文字颜色'),'#112233');
+  await checkColor('color','#112233');
+  await click(q('button[aria-label^="文字样式:"]'));
+  await replace(q('input[aria-label="Search styles"]'),'Georgia');
+  await click(q('[role=dialog] button[aria-pressed=false]'));
+  await click(button('Custom'));
+  await click(q('button[aria-label^="Font:"]'));
+  await replace(q('input[aria-label="Search fonts"]'),'mono');
+  await click(button('monospace','[aria-label=Font]'));
+  await waitFor("window.info.styles.fontFamily.includes('monospace')");
+  await click(q('button[aria-label^="Weight:"]'));
+  await click(button('Medium'));
+  await style('fontWeight','500');
+  for (const [label,value,prop,expected] of [
+    ['Font size','24','fontSize','24px'], ['Line height','1.5','lineHeight','36px'], ['Letter spacing','2','letterSpacing','2px'],
+  ]) {
+    await enter(q('input[aria-label="'+label+'"]'), value);
+    await style(prop,expected);
+  }
+  await escape();
+  await click(bar('粗体'));
+  await style('fontWeight','700');
+  await click(bar('斜体'));
+  await style('fontStyle','italic');
+  await click(bar('下划线'));
+  await waitFor("window.info.styles.textDecoration.includes('underline')");
+  await click(bar('链接目标'));
+  await choose(q('.canvas-screen-overlay select'),ab.id);
+  await waitFor(`window.info.linkTarget === '${ab.id}'`);
+  await click(bar('链接目标'));
+  await replace(q('input[placeholder="https://..."]'),'https://example.invalid/');
+  await click(button('应用'));
+  await waitFor("window.info.href === 'https://example.invalid/'");
+  await click(bar('列表样式'));
+  for (const [label,kind] of [['Bulleted list','disc'],['Numbered list','decimal'],['None','none']]) {
+    await click(title(label));
+    await style('listStyleType',kind);
+  }
+  await escape();
+  await click(bar('文本对齐'));
+  for (const value of ['Center','Right','Justify','Left']) {
+    await click(title(value));
+    await style('textAlign',value.toLowerCase());
+  }
+  await escape();
+  await lock();
+  await comment();
+  await click(bar('Properties'));
+  await replace(q('aside textarea'),'Inspector edit');
+  await waitFor("window.info.text==='Inspector edit'");
+  await replace(compact('Size'),'28');
+  await style('fontSize','28px');
+  await choose(compact('Weight','select'),'600');
+  await style('fontWeight','600');
+  await color(q('aside button[title="Text color"]'),'#775511');
+  await checkColor('color','#775511');
+  await enter(field('Destination'),'https://example.invalid/page');
+  await waitFor("window.info.href==='https://example.invalid/page'");
+  await choose(field('Artboard','select'),'');
+  await waitFor("!window.info.linkTarget");
+  for (const [name, prop, size] of [['Width','width','314px'], ['Height','height','58px']]) {
+    await choose(field(name,'select'),'fill');
+    await style(prop,'100%');
+    await enter(field(name), size);
+    await style(prop,size);
+  }
+  await enter(field('Min height'),'40');
+  await style('minHeight','40px');
+  await choose(field('Position','select'),'relative');
+  await style('position','relative');
+  await replace(field('Grow'),'2');
+  await style('flexGrow','2');
+  await click(button('Code','aside'));
+  await click(button('<h1>','aside'));
+  await replace(q('aside textarea'),'<h1 id="heading">New heading</h1>');
+  await click(button('应用元素代码修改 (⌘S)'));
+  await saved(project.read,p=>p.artboards[0].html.includes('New heading'));
+  await click(button('整稿','aside'));
+  await waitFor(`${q('aside textarea')}.value.includes('<main')`);
+  await click(button('Properties','aside'));
+  await click(button('父级'));
+  await waitFor("window.info?.selector === '#card'");
+  await click(title('收起检视器'));
+  console.log('PASS element text styles, font/weight, emphasis, hyperlinks, lists, alignment, lock, code scope, apply and parent');
+
+  await color(bar('填充背景色'),'#113366');
+  await checkColor('backgroundColor','#113366');
+  await click(bar('边框粗细与颜色'));
+  await replace(q('.canvas-screen-overlay input[type=number]'),'3');
+  await style('borderWidth','3px');
+  await color(title('边框颜色'),'#335577');
+  await checkColor('borderColor','#335577');
+  for (const [name,prop,value] of [['圆角','borderRadius','24px'],['内边距','paddingTop','32px']]) {
+    await click(bar(name));
+    await click(q('.canvas-screen-overlay input[type=range]'));
+    await style(prop,value);
+  }
+  await escape();
+  await lock();
+  await comment();
+  await click(bar('Properties'));
+  await click(button('row','aside'));
+  await style('flexDirection','row');
+  await click(button('column','aside'));
+  await style('flexDirection','column');
+  await choose(field('Layout','select'),'grid');
+  await style('display','grid');
+  for (const [label,value,prop] of [
+    ['Columns','2fr 1fr','gridTemplateColumns'], ['Rows','1fr 1fr','gridTemplateRows'], ['Gap','8px','gap'],
+  ]) {
+    await enter(field(label),value);
+    await style(prop,value);
+  }
+  await replace(field('Padding'),'18');
+  await style('paddingLeft','18px');
+  await click(title('四边独立内边距'));
+  for (const [i,side] of ['Top','Right','Bottom','Left'].entries()) {
+    await replace(compact(side[0]), String(i+10));
+    await style('padding' + side, (i+10)+'px');
+  }
+  await color(q('aside button[title=Fill]'),'#335577');
+  await checkColor('backgroundColor','#335577');
+  await click(title('清除填充'));
+  await style('backgroundColor','#00000000');
+  await click(field('Opacity'));
+  await waitFor('Math.abs(Number(window.info.styles.opacity)-.5) < .02');
+  await replace(field('Radius'),'14');
+  await style('borderRadius','14px');
+  await click(q('aside button[title=虚线]'));
+  await style('borderStyle','dashed');
+  await replace(q('aside input[aria-label="Border width"]'),'4');
+  await style('borderWidth','4px');
+  await color(q('aside button[title=Stroke]'),'#222255');
+  await checkColor('borderColor','#222255');
+  await click(q('button[aria-label="切换效果"]'));
+  await waitFor(`${q('button[aria-label="切换效果"]')}.ariaExpanded==='true'`);
+  await choose(field('Shadow','select'),'soft');
+  await waitFor("window.info.styles.boxShadow.includes('16px')");
+  await click(button('Advanced','aside'));
+  await enter(field('Class'),'demo-card');
+  await waitFor("window.info.className==='demo-card'");
+  await replace(q('input[placeholder=cssProp]'),'opacity');
+  await replace(q('input[placeholder=value]'),'0.75');
+  await click(title('应用样式'));
+  await saved(project.read,p=>p.artboards[0].html.includes('opacity: 0.75'));
+  await click(title('收起检视器'));
+  console.log('PASS container toolbar and inspector: border, radius, padding, lock, layout, fill, effects and applied CSS');
+
+  for (const keep of [false,true]) {
+    await press(await point(frame(ab.id), .04,.8),'right');
+    await menu('Scale…');
+    await drag(await point(q('button[aria-label="Scale from right"]')), -62,0);
+    await waitFor(`${q('#element-scale')}.value==='90%'`);
+    await waitFor('Math.abs(window.info.rect.width - 558) < 2');
+    if (!keep) {
+      await replace(q('#element-scale'),'80%');
+      await waitFor('Math.abs(window.info.rect.width - 496) < 2');
+    }
+    await ui.frameBounds(q('#element-scale'));
+    await click(title(keep ? 'Done (' : 'Cancel ('));
+    await waitFor(`!${q('#element-scale')}`);
+    await waitFor(`Math.abs(window.info.rect.width - ${keep ? 558 : 620}) < 2`);
+  }
+  assert.deepEqual(await evaluate('window.errors'), []);
+  console.log('PASS element scale handle drag, cancel and apply');
+}

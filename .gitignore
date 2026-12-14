@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist-mcp/
+dist-mcp-app/
+# Built into the plugin folder by npm run build
+plugin/bin/design-canvas-mcp.mjs
+plugin/assets/mcp-app.html
+
+# Local runtime state & user boards (root only: src/data/ is source code)
+/boards/
+/data/
+/.feedback-import/
+/.claude/
+/.codex/
+/reports/
+/shares/
+/previews/
+/feedback/
+*.pem
+*.key
+*.p12
+*.pfx
+*.env
+
+# OS & editor artifacts
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+dist-release/

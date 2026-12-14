@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { canvasDriver, saved } from './canvas-driver.mjs';
+import { withEmbeddedHost } from './embedded-host.mjs';
+
+// In 1.3.8 the first drag on a real HTML node must edit that node, even
+// when the board starts selected. A drag on bare paper moves the board.
+export async function firstElementGesture(ui, read, expected) {
+  const before = (await read()).artboards[0];
+  const surface = ui.frame(before.id);
+  await ui.waitFor(`${surface} && ${ui.doc}.defaultView.framesReady.has(${surface}.contentWindow)`);
+  const bounds = await ui.frameBounds(surface);
+  const scale = bounds.width / before.width;
+  const view = `${ui.doc}.defaultView`;
+  await ui.evaluate(`${view}.firstEdit = null;
+    ${view}.frameLoads = 0;
+    ${surface}.addEventListener('load', () => ${view}.frameLoads++);
+    ${view}.addEventListener('message', e => {
+      if (e.source === ${surface}?.contentWindow && e.data?.type === 'select') ${view}.lastSelection = e.data.info;
+    });
+    ${view}.addEventListener('message', function onEdit(e) {
+      if (e.source !== ${surface}?.contentWindow || e.data?.type !== 'edited') return;
+      ${view}.firstEdit = e.data.info;
+      ${view}.removeEventListener('message',onEdit);
+    })`);
+  await ui.drag(await ui.point(surface,.36,.13), 34,25);
+  const edit = await ui.waitFor(`${view}.firstEdit`);
+  if (expected) assert.equal(edit.selector,expected);
+  assert.ok(Math.abs(edit.rect.left * scale - 34) < 2 && Math.abs(edit.rect.top * scale - 25) < 2,
+    'The HTML node follows the pointer at the current zoom');
+  await saved(read, p=>p.artboards.some(a=>a.id===before.id && a.x===before.x && a.y===before.y && a.html!==before.html));
+  if (expected === '#title') {
+    await ui.evaluate(`window.exportCalls = 0;
+      const originalFetch = window.fetch;
+      window.fetch = (url,init) => {
+        if (url === '/__dc/tool' && JSON.parse(init.body).name === 'app_export_artboard') window.exportCalls++;
+        return originalFetch(url,init);
+      };`);
+    await ui.press(await ui.point(surface,.36,.19), 'right');
+    await ui.menu('Copy as SVG');
+    await ui.waitFor("window['text/plain']?.includes('>First element</text>')");
+    assert.equal(await ui.evaluate('window.exportCalls'),0,'Copy moved text from the live selection, without a Chrome export');
+    assert.equal(await ui.evaluate("new DOMParser().parseFromString(window['text/plain'],'image/svg+xml').documentElement.localName"),'svg');
+    await ui.evaluate('window.fetch=originalFetch');
+  }
+  for (const redo of [false,true,false]) {
+    await ui.key('z','KeyZ',redo ? 12 : 4);
+    await saved(read,p=>p.artboards.some(a=>a.id===before.id && (a.html!==before.html)===redo && a.x===before.x && a.y===before.y));
+    const selection = `${view}.lastSelection`;
+    await ui.waitFor(`${selection}?.selector === ${JSON.stringify(edit.selector)} &&
+      Math.abs(${selection}.rect.left - ${redo ? edit.rect.left : 0}) < 1 &&
+      Math.abs(${selection}.rect.top - ${redo ? edit.rect.top : 0}) < 1`);
+    assert.equal(await ui.evaluate(`${view}.frameLoads`),0,'Undo and redo must keep the visible artboard document mounted');
+  }
+}
+
+async function firstGesture(ui, project, id) {
+  const { doc, frame, board, q, title, click, rect, point, drag, waitFor, evaluate, key, send } = ui;
+  const viewport = q('.canvas-viewport');
+  const surface = frame(id);
+  const layer = board(id);
+  await waitFor(`${surface} && ${doc}.defaultView.framesReady.has(${surface}.contentWindow)`);
+  const initial = (await project.read()).artboards.find(b => b.id === id);
+  const start = await ui.frameBounds(surface);
+  const scale = start.width / initial.width;
+  const position = `parseFloat(${layer}.style.left)`;
+  const moved = (dx, dy) => `Math.abs(${position} - ${initial.x + dx/scale}) < 2 && Math.abs(parseFloat(${layer}.style.top) - ${initial.y + dy/scale}) < 2 && !${viewport}.hasAttribute('data-canvas-gesture')`;
+  // No reload, tool switch, title click or other priming gesture.
+  await drag(await point(surface), 39, 31);
+  await waitFor(moved(39, 31));
+  await saved(project.read, p => p.artboards.some(b => b.id === id && Math.abs(b.x - initial.x - 39 / scale) < 2));
+  await key('z', 'KeyZ', 2);
+  await waitFor(moved(0, 0));
+  await key('ArrowRight', 'ArrowRight', 8);
+  await waitFor(`${position} === ${initial.x + 10}`);
+  await key('z', 'KeyZ', 2);
+  await waitFor(moved(0, 0));
+  // Deselection used to leave the frame swallowing every subsequent drag.
+  await ui.press({ x: 14, y: 350 });
+  await waitFor(`!${layer}.querySelector('[data-resize-handle]')`);
+  await drag(await point(surface), 42, 34);
+  await waitFor(moved(42, 34));
+  await waitFor(`!!${layer}.querySelector('[data-resize-handle]')`);
+  const before = await rect(surface);
+  await click(title('抓手平移'));
+  await drag(await point(surface), -53, -26, 'left', .6);
+  await waitFor(`Math.abs(${surface}.getBoundingClientRect().left - ${before.x - 53}) < 1`);
+  await click(title('选择 / 编辑'));
+  for (const mode of ['middle', 'space']) {
+    const p = await point(surface);
+    if (mode === 'space') await send('Input.dispatchKeyEvent', {type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32});
+    await drag(p, 24, 19, mode === 'middle' ? 'middle' : 'left');
+    if (mode === 'space') await send('Input.dispatchKeyEvent', {type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32});
+    await waitFor(`Math.abs(${surface}.getBoundingClientRect().left + ${start.width / 2} - ${p.x + 24}) < 1`);
+  }
+  assert.ok(await evaluate(moved(42,34)), 'panning changes the camera only');
+  assert.deepEqual(await evaluate(`${doc}.defaultView.errors`), []);
+  await saved(project.read, p => p.artboards.some(b => b.id === id && Math.abs(b.x - initial.x - 42 / scale) < 2));
+}
+
+export async function testEntry({ open, tool, ui, size }) {
+  const fresh = await open();
+  await ui.send('Page.navigate', { url: fresh.url });
+  await ui.waitFor("!!document.querySelector('.canvas-viewport')");
+  assert.equal(await ui.evaluate("document.querySelectorAll('[data-canvas-object]').length"), 0);
+  const [first] = await fresh.add('Cold start');
+  await firstGesture(ui, fresh, first.id);
+  console.log('PASS empty browser → live MCP creation → first drag, nudge, undo, reselect, hand/middle/Space pan');
+  const before = (await fresh.read()).artboards[0];
+  await ui.send('Page.reload');
+  await ui.waitFor(`${ui.board(first.id)} && parseFloat(${ui.board(first.id)}.style.left) === ${before.x}`);
+  await firstGesture(ui, fresh, first.id);
+  console.log('PASS existing browser project → restored position and first drag');
+  const layer = ui.board(first.id);
+  for (const factor of [.5, .75, 2]) {
+    await ui.click(ui.q('button[aria-label^="Zoom,"]'));
+    await ui.menu(factor*100 + '%');
+    const surface = ui.frame(first.id);
+    const r = await ui.frameBounds(surface);
+    const x = `parseFloat(${layer}.style.left)`;
+    const initial = await ui.evaluate(x);
+    await ui.drag({ x:r.left+r.width/2, y:Math.max(160,r.top+r.height/2) }, 60, 38);
+    await ui.waitFor(`Math.abs((${x} - ${initial}) * ${factor} - 60) <= 2`);
+    await ui.key('z','KeyZ',2);
+    await ui.waitFor(`${x} === ${initial}`);
+  }
+  console.log('PASS board travel at 50%, 75% and 200% matches screen distance');
+
+  const content = await open();
+  await ui.send('Page.navigate',{url:content.url});
+  await ui.waitFor("!!document.querySelector('.canvas-viewport')");
+  await content.add('First element');
+  await firstElementGesture(ui,content.read,'#title');
+  await ui.send('Page.reload');
+  await firstElementGesture(ui,content.read,'#title');
+  console.log('PASS live creation and rejoin: first drag edits the heading, leaves its board fixed and undoes independently');
+
+  await withEmbeddedHost(async url => {
+    await size(460, 780);
+    const embedded = canvasDriver(ui, true);
+    for (const join of [false, true]) {
+      const project = await open();
+      const existing = join && await project.add('Already here');
+      await ui.send('Page.navigate', { url: url + '/?live' });
+      await ui.waitFor('window.fixture?.ready');
+      await ui.evaluate(`window.fixture.open('${project.projectId}', ${join ? 120000 : 0})`);
+      if (join) await embedded.click(embedded.button('在侧栏打开画布'));
+      await ui.waitFor(`!!${embedded.q('.canvas-viewport')}`);
+      const [ab] = existing || await project.add('Live panel');
+      await firstGesture(embedded, project, ab.id);
+      await embedded.click(embedded.title('退出全屏'));
+      await embedded.click(embedded.button('在侧栏打开画布'));
+      await ui.waitFor(`!!${embedded.frame(ab.id)}`);
+      assert.deepEqual(await ui.evaluate('window.fixture.requests'), ['fullscreen','inline','fullscreen']);
+      console.log('PASS narrow embedded host: ' + (join ? 'historical rejoin' : 'first live creation') + ', dragging, panel collapse and return');
+    }
+  }, tool);
+  await size();
+}
+
+// Hold one real poll until another open and a local drag have both happened.
+// The new activity has the same revision. It must not discard the debounced
+// save or reset undo as if the second view had changed the document.
+export async function testJoin({ ui, open, tool, data }) {
+  const project = await open();
+  const { projectId } = project;
+  const [ab] = await project.add('Shared');
+  const before = (await project.read()).artboards[0];
+  const child = canvasDriver(ui, true);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let polled = false;
+  await withEmbeddedHost(async host => {
+    try {
+      await ui.send('Page.navigate', { url: host + '/?live' });
+      await ui.waitFor('window.fixture?.ready');
+      await ui.evaluate(`window.fixture.open('${projectId}')`);
+      await ui.waitFor(`!!${child.frame(ab.id)}`);
+      await ui.frameBounds(child.frame(ab.id));
+      await saved(async () => polled, ready => ready);
+      const opened = await data('open_design_canvas',{ projectId });
+      assert.equal(opened.projectId, projectId);
+      const x = `parseFloat(${child.board(ab.id)}.style.left)`;
+      await child.drag(await child.point(child.frame(ab.id)), 51, 32);
+      await ui.waitFor(`${x} === ${before.x+51}`);
+      release();
+      await saved(project.read,p=>p.artboards[0].x === before.x+51);
+      await child.key('z','KeyZ',2);
+      await saved(project.read,p=>p.artboards[0].x === before.x);
+      await project.add('Remote edit');
+      await ui.waitFor(`${child.doc}.body.innerText.includes('Remote edit')`);
+      await child.click(child.q('button[aria-label^="Zoom,"]'));
+      await ui.waitFor(`(${child.item('Undo')})?.disabled && (${child.item('Redo')})?.disabled`);
+      console.log('PASS second open preserves pending drag and undo, subsequent remote write resets stale history');
+    } finally { release(); }
+  }, async (name,args) => {
+    if (name === 'app_poll' && !polled) {
+      polled = true;
+      await held;
+    }
+    return tool(name,args);
+  });
+  const remote = await open();
+  await ui.send('Page.navigate',{url:remote.url});
+  await ui.waitFor("!!document.querySelector('.canvas-viewport')");
+  await data('app_save_board',{ project: { ...await remote.read(), artboards:[{ ...before, x:4800, y:2400 }] } });
+  const el = ui.frame(ab.id);
+  await ui.waitFor(`!!${el}`);
+  const r = await ui.frameBounds(el);
+  assert.ok(r.x > 0 && r.right < 1280 && r.y > 80 && r.bottom < 860, 'the first peer-created board is on screen');
+  await firstGesture(ui, remote, ab.id);
+  console.log('PASS first board added from another editor auto-fits and accepts the first drag');
+}

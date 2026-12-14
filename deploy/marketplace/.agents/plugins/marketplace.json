@@ -1,0 +1,12 @@
+{
+  "name": "design-canvas",
+  "interface": { "displayName": "Open Design" },
+  "plugins": [
+    {
+      "name": "design-canvas",
+      "source": { "source": "local", "path": "./plugins/design-canvas" },
+      "category": "Design",
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" }
+    }
+  ]
+}

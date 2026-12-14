@@ -1,0 +1,243 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --cd-bg-app: #FAF9F5;
+    --cd-bg-subtle: #F4F2EC;
+    --cd-bg-canvas: #EEEDE7;
+    --cd-bg-elevated: #FFFFFF;
+    --cd-bg-paper: #FCFBF8;
+    --cd-border: rgba(20, 20, 19, 0.09);
+    --cd-border-strong: rgba(20, 20, 19, 0.16);
+    --cd-ink: #141413;
+    --cd-ink-secondary: #5E5D59;
+    --cd-ink-muted: #8C8A82;
+    --cd-accent: #D97757;
+    --cd-accent-hover: #C66545;
+    --cd-accent-soft: rgba(217, 119, 87, 0.11);
+    --cd-blue: #527FB0;
+    --cd-green: #638254;
+    --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--cd-border);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: var(--cd-bg-app);
+    color: var(--cd-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Clean matte studio canvas surface (#EBEBEA) */
+.canvas-matte-surface {
+  background-color: #ECECEB;
+}
+
+
+
+/* Prevent overscroll rubber-banding on macOS trackpad pan/pinch */
+.canvas-viewport {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+/* Refined studio scrollbars */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(20, 20, 19, 0.14);
+  border-radius: 999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 20, 19, 0.24);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom hairline range slider for live Tweaks */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(20, 20, 19, 0.11);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 1.5px solid #141413;
+  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.16);
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  border-color: #D97757;
+}
+
+@keyframes subtleFadeIn {
+  from {
+    opacity: 0;
+
+  }
+  to {
+    opacity: 1;
+
+  }
+}
+
+.animate-fade-in {
+  animation: subtleFadeIn 0.18s ease-out both;
+}
+
+@keyframes pulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(217, 119, 87, 0);
+  }
+}
+
+.pin-pulse {
+  animation: pulseRing 2.2s ease-in-out infinite;
+}
+
+/* Screen-space chrome: transforms belong to artboards, never to menus or controls. */
+.canvas-screen-overlay {
+  color: var(--cd-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  user-select: none;
+}
+.canvas-menu {
+  width: 228px;
+  max-width: inherit;
+  max-height: inherit;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--cd-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px -8px rgba(20, 20, 19, .22), 0 1px 3px rgba(20, 20, 19, .08);
+}
+.canvas-menu button {
+  width: 100%;
+  min-height: 29px;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  text-align: left;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+.canvas-menu button:where(:hover, :focus-visible) { background: #F1F1EF; }
+.canvas-menu button:active { background: #E7E7E4; }
+.canvas-menu button:disabled { color: #AAA9A4; cursor: default; background: transparent; }
+.canvas-menu button[data-danger] { color: #B84A39; }
+.canvas-menu button[data-danger]:where(:hover, :focus-visible) { background: #B84A3910; }
+.canvas-menu-shortcut { font-size: 11px; color: #8C8A82; white-space: nowrap; }
+.canvas-menu:has(.canvas-menu-description) { width: 296px; }
+.canvas-menu:has(.canvas-menu-description) button { padding: 7px 10px; line-height: 16px; }
+.canvas-menu .canvas-menu-description { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; line-height: 15px; color: #73716a; }
+.canvas-menu.canvas-menu-inline { width: 100%; border: 0; padding: 0; box-shadow: none; }
+.canvas-menu-separator { height: 1px; background: var(--cd-border); margin: 6px 10px; }
+.design-canvas-shell button, .canvas-screen-overlay button {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: 100ms;
+}
+.design-canvas-shell button:focus-visible, .canvas-screen-overlay button:focus-visible {
+  outline: 2px solid #527FB0;
+  outline-offset: 2px;
+}
+.design-canvas-shell button:not(:disabled):active, .canvas-screen-overlay button:not(:disabled):active {
+  filter: brightness(.95);
+}
+.design-canvas-shell button[aria-pressed='true'], .canvas-selection-toolbar button[aria-pressed='true'] {
+  color: #32689B;
+  background-color: #E7EFFA;
+}
+.canvas-selection-toolbar { overflow: visible; }
+.canvas-selection-toolbar > button, .canvas-selection-toolbar > div > button { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .design-canvas-shell *, .canvas-screen-overlay * { animation: none !important; transition: none !important; }
+}
+.canvas-selection-toolbar { max-width: inherit; flex-wrap: wrap; }
+
+.dc-color-slider {
+  display: block;
+  width: 100%;
+  height: 12px;
+  appearance: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dc-color-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 2px #333;
+  background: transparent;
+}
+.dc-color-slider::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 2px #333;
+  background: transparent;
+}
+
+/* Keep canvas drags active as the pointer crosses an artboard. */
+[data-canvas-gesture] iframe:not([data-canvas-press-source]) {
+  pointer-events: none !important;
+}
