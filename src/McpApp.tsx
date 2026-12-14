@@ -503,6 +503,9 @@ export default function McpApp() {
             }
             return;
           }
+          // A poll can see our own write before its save reply updates the
+          // known revision. Leave the activity unconsumed until the next poll.
+          if (savesInFlightRef.current > 0) return;
           await fetchBoardFromServer(pid, false, true);
           if (requestedProjectIdRef.current === pid && act.focusArtboardId) focusArtboard(act.focusArtboardId);
           return;

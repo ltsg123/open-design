@@ -202,10 +202,9 @@ export async function testEntry({ open, tool, ui, size }) {
   await size();
 }
 
-// Hold one real poll until another open and a local drag have both happened.
-// The new activity has the same revision. It must not discard the debounced
-// save or reset undo as if the second view had changed the document.
-export async function testJoin({ ui, open, tool, data }) {
+// A second view can open before a drag is saved or while its reply is
+// in transit. Neither case represents another editor changing the board.
+async function secondOpen({ ui, open, tool, data }, delayedAck) {
   const project = await open();
   const { projectId } = project;
   const [ab] = await project.add('Shared');
@@ -213,7 +212,9 @@ export async function testJoin({ ui, open, tool, data }) {
   const child = canvasDriver(ui, true);
   let release;
   const held = new Promise(resolve => { release = resolve; });
-  let polled = false;
+  let polls = 0;
+  let acknowledge;
+  const waitingForAck = new Promise(resolve => { acknowledge = resolve; });
   await withEmbeddedHost(async host => {
     try {
       await ui.send('Page.navigate', { url: host + '/?live' });
@@ -221,37 +222,55 @@ export async function testJoin({ ui, open, tool, data }) {
       await ui.evaluate(`window.fixture.open('${projectId}')`);
       await ui.waitFor(`!!${child.frame(ab.id)}`);
       await ui.frameBounds(child.frame(ab.id));
-      await saved(async () => polled, ready => ready);
+      await saved(async () => polls, n => n > 0);
       const opened = await data('open_design_canvas',{ projectId });
       assert.equal(opened.projectId, projectId);
       const x = `parseFloat(${child.board(ab.id)}.style.left)`;
       await child.drag(await child.point(child.frame(ab.id)), 51, 32);
       await ui.waitFor(`${x} === ${before.x+51}`);
-      release();
+      if (!delayedAck) release();
       await saved(project.read,p=>p.artboards[0].x === before.x+51);
+      if (delayedAck) {
+        // The server has committed the drag. Let the poll report the new
+        // revision before the save reply reaches the editor. The next poll
+        // proves the first one was handled, without relying on a sleep.
+        release();
+        await saved(async () => polls, n => n >= 2);
+        acknowledge();
+      }
       await child.key('z','KeyZ',2);
       await saved(project.read,p=>p.artboards[0].x === before.x);
       await project.add('Remote edit');
       await ui.waitFor(`${child.doc}.body.innerText.includes('Remote edit')`);
       await child.click(child.q('button[aria-label^="Zoom,"]'));
       await ui.waitFor(`(${child.item('Undo')})?.disabled && (${child.item('Redo')})?.disabled`);
-      console.log('PASS second open preserves pending drag and undo, subsequent remote write resets stale history');
-    } finally { release(); }
+      console.log('PASS second open preserves drag and undo ' +
+        (delayedAck ? 'before save acknowledgement' : 'during debounce') + ', remote edit resets stale history');
+    } finally { release(); acknowledge(); }
   }, async (name,args) => {
-    if (name === 'app_poll' && !polled) {
-      polled = true;
-      await held;
+    if (name === 'app_poll') {
+      polls++;
+      if (polls === 1) await held;
     }
-    return tool(name,args);
+    const result = await tool(name,args);
+    if (delayedAck && name === 'app_save_board') await waitingForAck;
+    return result;
   });
+  return before;
+}
+
+export async function testJoin(context) {
+  const { ui, open, data } = context;
+  const before = await secondOpen(context, true);
+  await secondOpen(context, false);
   const remote = await open();
   await ui.send('Page.navigate',{url:remote.url});
   await ui.waitFor("!!document.querySelector('.canvas-viewport')");
   await data('app_save_board',{ project: { ...await remote.read(), artboards:[{ ...before, x:4800, y:2400 }] } });
-  const el = ui.frame(ab.id);
+  const el = ui.frame(before.id);
   await ui.waitFor(`!!${el}`);
   const r = await ui.frameBounds(el);
   assert.ok(r.x > 0 && r.right < 1280 && r.y > 80 && r.bottom < 860, 'the first peer-created board is on screen');
-  await firstGesture(ui, remote, ab.id);
+  await firstGesture(ui, remote, before.id);
   console.log('PASS first board added from another editor auto-fits and accepts the first drag');
 }
