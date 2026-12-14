@@ -6,7 +6,7 @@
 
 <img src="publish-dialog.png" width="430" alt="海岛漫游项目的共享弹窗，显示 2 个可见画板，发布地址和令牌都为空，发布按钮不可用">
 
-1. 打开「分享 → 共享」。填写完整接口，例如 `https://preview.example.com/design-canvas/share`。这是示例域名。实际地址由服务管理员提供。
+1. 打开「分享 → 共享」。填写完整接口，例如 `https://preview.example.com/share`。这是示例域名。实际地址由服务管理员提供。
 2. 选填「保存地址」。地址只保存在当前浏览器来源、当前项目下。端口或宿主变化时可能需要重填。不保存时，关掉面板会丢弃修改。点「清除地址」可删除已保存值。
 3. 对方要求授权时，填写专用于发布的令牌，不要填服务器密码、SSH 密钥或云平台密钥。令牌经宿主传给本机 MCP 服务，随后以 Bearer 方式发送。修改地址、提交或关闭面板时清空。请确认宿主和代理不会记录工具参数、请求正文或授权头。
 4. 检查页面内容、目标域名，点击「发布并复制公开链接」。每次生成独立的快照，后续改稿不会同步。链接可被转发，服务管理员负责查看权限、过期和撤销。
@@ -40,7 +40,7 @@
 ```bash
 set -e
 umask 077
-ROOT="$HOME/design-canvas-preview"
+ROOT="$HOME/open-design-preview"
 mkdir "$ROOT"
 mkdir "$ROOT"/{app,releases,reports,shares}
 cp deploy/portal/{portal.mjs,marketplace-http.mjs,install-prompt.mjs,copy-install.js,style.css} "$ROOT/app/"
@@ -52,9 +52,9 @@ cp plugin/assets/logo.svg "$ROOT/app/"
 ```dotenv
 PUBLIC_ORIGIN=https://preview.example.com
 PORT=18743
-RELEASE_DIR=/absolute/path/design-canvas-preview/releases
-REPORT_DIR=/absolute/path/design-canvas-preview/reports
-SHARE_DIR=/absolute/path/design-canvas-preview/shares
+RELEASE_DIR=/absolute/path/open-design-preview/releases
+REPORT_DIR=/absolute/path/open-design-preview/reports
+SHARE_DIR=/absolute/path/open-design-preview/shares
 DESIGN_CANVAS_FEEDBACK_ENABLED=0
 DESIGN_CANVAS_SHARE_TOKEN=
 ```

@@ -57,7 +57,19 @@ try {
   const base = await start(token);
   const landing = await (await fetch(base)).text();
   assert.match(landing, /<h1>Open Design<\/h1>/);
-  assert.match(landing, /codex plugin marketplace upgrade design-canvas/);
+  assert.ok(landing.includes('https://github.com/ltsg123/open-design/blob/main/docs/cli.md#update'));
+  const prompt = landing.match(/<textarea[^>]+id="install-prompt"[^>]*>([^<]+)<\/textarea>/)[1];
+  assert.equal(prompt.split('\n').length, 4);
+  const previousNames = /\b(?:design[ _-]+canvas|canvas[ _-]+design)\b/i;
+  assert.doesNotMatch(landing.replace(/<[^>]+>/g, ''), previousNames);
+  for (const file of ['README.md', 'README.en.md', 'docs/releases/v1.3.11.md']) {
+    const guide = await readFile(join(root, file), 'utf8');
+    assert.ok(guide.includes('Open Design') && guide.includes('docs/cli.md'), file);
+    assert.doesNotMatch(guide, previousNames, file);
+  }
+  const cli = await readFile(join(root, 'docs/cli.md'), 'utf8');
+  assert.ok(cli.includes('codex plugin marketplace upgrade design-canvas'));
+  assert.ok(cli.includes('codex plugin add design-canvas@design-canvas'));
   assert.match(landing, /node install-codex\.mjs/);
   const links = [...landing.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
   const zip = 'https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip';
@@ -97,7 +109,7 @@ try {
   assert.match(landing, /复制给 Codex 安装/);
   assert.ok(landing.includes('codex plugin marketplace add ltsg123/open-design --ref marketplace'));
   assert.ok(landing.includes('https://github.com/ltsg123/open-design/releases/latest'));
-  assert.ok(landing.includes('codex plugin add design-canvas@design-canvas'));
+  assert.ok(landing.includes('https://github.com/ltsg123/open-design/blob/main/docs/cli.md#install'));
   const url = base + 'marketplace.git';
   const clone = join(tmp, 'clone');
   await exec('git', ['clone', '--quiet', '--depth=1', url, clone]);

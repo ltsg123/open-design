@@ -156,6 +156,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[design-canvas] Fatal error:', err);
+  console.error('[Open Design] Fatal error:', err);
   process.exit(1);
 });

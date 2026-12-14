@@ -76,7 +76,7 @@ try {
   await waitFor(`${address}?.value==='' && ${doc}.body.innerText.includes('本机模拟发布')`);
   assert.ok(!await evaluate(`!!${inner('[aria-label="发布令牌"]')}`));
   await evaluate(`${address}.focus()`);
-  const example='https://preview.example.com/design-canvas/share';
+  const example='https://preview.example.com/share';
   await send('Input.insertText',{text:example});
   await evaluate(`Array.from(${doc}.querySelectorAll('[role=dialog] button')).find(b=>b.textContent==='保存地址').click()`);
   assert.deepEqual(await readdir(join(root,'previews')),[]);

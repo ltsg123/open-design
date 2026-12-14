@@ -143,7 +143,7 @@ const WRITES = { readOnlyHint: false, destructiveHint: false, openWorldHint: fal
 export const TOOL_DEFINITIONS = [
   {
     name: 'open_design_canvas',
-    title: 'Open the design canvas',
+    title: 'Open Design',
     description:
       'Open the live Open Design editor in the desktop chat side panel. Call it once at the start of a design task; afterwards every write refreshes the open canvas automatically.',
     inputSchema: {

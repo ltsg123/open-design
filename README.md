@@ -20,36 +20,19 @@ An editable HTML canvas for Codex. Compare designs, move elements, leave comment
 
 ## 安装到 Codex
 
-**方式一 · 插件市场**　适合已安装 Codex CLI 的用户。在终端运行下面两行，再重启 Codex。
+**通过 Codex 安装**　把这段话发给 Codex，完成后重启。也可以手动执行 [Codex CLI 安装命令](docs/cli.md#install)。
 
-```sh
-codex plugin marketplace add ltsg123/open-design --ref marketplace
-codex plugin add design-canvas@design-canvas
-```
+> 请帮我安装 Open Design，来源是 GitHub 上的 ltsg123/open-design。按该仓库 docs/cli.md 的说明操作。如果已安装，按当前方式更新，保留本地画稿和配置。遇到同名插件或自定义配置冲突，先告诉我。
 
-**方式二 · 下载安装包**　安装 [Node.js 20 或更高版本](https://nodejs.org/)，从 [GitHub Releases](https://github.com/ltsg123/open-design/releases/latest) 下载 **[open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)**。解压，在含有 `install-codex.mjs` 的目录打开终端，运行下面的命令并重启 Codex。
+**通过 ZIP 安装**　准备 [Node.js 20 或更高版本](https://nodejs.org/)，下载 [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)，解压后在含有安装脚本的目录运行以下命令，再重启 Codex。
 
 ```sh
 node install-codex.mjs
 ```
 
-两种方式任选其一。ZIP 安装器会在用户目录安装运行文件，并在 Codex 配置中注册 MCP 服务。GitHub 自动生成的 `Source code` 压缩包用于开发。可用同一发布页的 `SHA256SUMS` 校验下载文件。
+两种方式选一种即可。可用[同一发行页](https://github.com/ltsg123/open-design/releases/latest)的 `SHA256SUMS` 校验安装包。`Source code` 压缩包供开发使用。
 
-<details>
-<summary>从 Design Canvas 升级，或更新到下一版</summary>
-
-Open Design 延续了 `design-canvas` 插件标识、`design_canvas` 服务名和 `~/.design-canvas/boards` 画稿目录。建议先备份画稿与 Codex 配置。
-
-**插件市场用户**　运行 `codex plugin marketplace list`，确认来源是原官方市场或本仓库后，依次执行以下命令并重启 Codex。原官方市场可以直接升级，无需移除插件或重新添加市场。来源不明时请先核实。
-
-```sh
-codex plugin marketplace upgrade design-canvas
-codex plugin add design-canvas@design-canvas
-```
-
-**独立版用户（含 1.3.0）**　旧版自动更新渠道已停用。请从 GitHub 下载 [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)，解压后运行 `node install-codex.mjs`，重启 Codex 即可。遇到已有的自定义 MCP 配置，安装器会停止，避免覆盖。请勿同时注册插件市场版和独立版。
-
-</details>
+**更新 Open Design**　先备份本地画稿和 Codex 配置。插件市场用户按 [CLI 更新步骤](docs/cli.md#update) 操作。ZIP 用户下载新版安装包，解压后重新运行安装脚本。更新后重启 Codex。
 
 ## 第一次使用
 
@@ -84,7 +67,7 @@ npm run lab
 
 - 画稿默认保存在本机。Codex 可通过 MCP 读取画板内容、选区和批注。模型处理遵循宿主设置，HTML 引用的外部资源可能发起网络请求。
 - **没有默认发布地址。** 需要公开链接时，在「分享 → 共享」填写自己的 HTTPS 接口，核对目标后再发布。快照包含各页可见画板的 HTML 和脚本。普通分享可以只导出文件。[自建发布指南](docs/publishing.md)
-- 自动更新检查只请求 GitHub 的最新发行信息，可用 `DESIGN_CANVAS_DISABLE_UPDATE_CHECK=1` 关闭。产品反馈可离线保存为 Markdown。提交到 [GitHub Issues](https://github.com/ltsg123/open-design/issues/new) 的内容公开可见，请先脱敏。
+- 自动更新检查只请求 GitHub 的最新发行信息，可在[开发设置](docs/development.md)中关闭。产品反馈可离线保存为 Markdown。提交到 [GitHub Issues](https://github.com/ltsg123/open-design/issues/new) 的内容公开可见，请先脱敏。
 
 ## 参与开发
 

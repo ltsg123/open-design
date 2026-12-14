@@ -10,27 +10,13 @@ An editable HTML canvas for Codex. Compare two concepts side by side, drag the t
 
 ## Install
 
-With the Codex CLI, run the following commands and restart Codex.
+**In Codex** — Send this request to Codex, or run the [CLI commands](docs/cli.md#install) yourself. Restart Codex when installation finishes.
 
-```sh
-codex plugin marketplace add ltsg123/open-design --ref marketplace
-codex plugin add design-canvas@design-canvas
-```
+> Install Open Design from ltsg123/open-design on GitHub using the instructions in docs/cli.md. If it is already installed, use the same method to update it. Keep my local artwork and settings. Ask before changing conflicting plugins or custom configuration.
 
-Alternatively, install [Node.js 20+](https://nodejs.org/), extract [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip), run `node install-codex.mjs` from that folder and restart Codex. The installer registers a user-level MCP server. Choose one installation method.
+**With a ZIP** — Install [Node.js 20+](https://nodejs.org/), extract [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip), run `node install-codex.mjs` from the extracted folder, then restart Codex. You can verify the ZIP against `SHA256SUMS` on the [release page](https://github.com/ltsg123/open-design/releases/latest).
 
-## Upgrade from Design Canvas
-
-Keep `~/.design-canvas/boards` and back up your Codex config. The plugin and server IDs are unchanged. Use the same method you used to install, then restart Codex.
-
-**Marketplace** — Check the source with `codex plugin marketplace list`. For either the original official marketplace or this GitHub repository, run both commands in place.
-
-```sh
-codex plugin marketplace upgrade design-canvas
-codex plugin add design-canvas@design-canvas
-```
-
-**Standalone installer, including 1.3.0** — The legacy automatic update channel has retired. Extract the latest [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip) and run `node install-codex.mjs` there. Keep any custom MCP configuration separate to avoid duplicate registrations.
+**Update Open Design** — Back up your projects and Codex configuration. Use the [marketplace update commands](docs/cli.md#update) or rerun the installer from the latest ZIP, depending on how you installed it. Restart Codex.
 
 ## Try it
 
@@ -52,7 +38,7 @@ Open [the local lab](http://127.0.0.1:7458/). Lab projects, screenshots and repo
 
 ## Privacy and contributions
 
-Projects are stored locally. Codex can read artboard content and annotations through MCP. Host data policies apply, and external resources in HTML may make network requests. Publishing has no default endpoint. Only publish to a trusted HTTPS service after reviewing the visible boards across all pages, including their HTML and scripts. Set `DESIGN_CANVAS_DISABLE_UPDATE_CHECK=1` to disable GitHub release checks.
+Projects are stored locally. Codex can read artboard content and annotations through MCP. Host data policies apply, and external resources in HTML may make network requests. Publishing has no default endpoint. Only publish to a trusted HTTPS service after reviewing the visible boards across all pages, including their HTML and scripts. See [configuration](docs/development.md) to disable GitHub release checks.
 
 Run `npm test` with Chrome or Chromium before contributing. Keep customer data and credentials out of [public issues](https://github.com/ltsg123/open-design/issues). See [security notes](SECURITY.md) and the [MIT license](LICENSE).
 

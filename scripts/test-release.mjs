@@ -17,7 +17,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const out = path.resolve(root, process.env.DESIGN_CANVAS_RELEASE_DIR || 'dist-release');
 const sums = (await fs.readFile(path.join(out, 'SHA256SUMS'), 'utf8')).trim().split(/\r?\n/);
-const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'Design Canvas release '));
+const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'Open Design release '));
 const original = '# Keep my settings\r\n[features]\r\nexample = false\r\n';
 const homeFor = name => path.join(temp, 'user ' + name);
 
@@ -111,6 +111,9 @@ try {
   const installed = await fs.readFile(config, 'utf8');
   assert.ok(installed.startsWith(original));
   assert.ok(!installed.includes('/legacy/plugin'));
+  assert.ok(installed.includes('# BEGIN Open Design installer\r\n'));
+  assert.ok(installed.includes('# END Open Design installer'));
+  assert.equal(installed.match(/\[mcp_servers\.design_canvas\]/g)?.length, 1);
   const settings = parse(installed).mcp_servers.design_canvas;
   assert.equal(path.basename(settings.args[0]), 'launcher.mjs');
   await install();

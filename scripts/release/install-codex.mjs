@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
 import { installVersion, isVersion, runtimeFiles } from './launcher.mjs';
 
-const begin = '# BEGIN Design Canvas installer';
-const end = '# END Design Canvas installer';
+const begin = '# BEGIN Open Design installer';
+const end = '# END Open Design installer';
 const name = 'design_canvas';
 
 async function readConfig(file) {
@@ -23,9 +23,10 @@ function newConfig(original, node, server) {
   const previous = parse(original).mcp_servers?.[name];
   const block = [begin, '[mcp_servers.design_canvas]', 'command = ' + JSON.stringify(node),
     'args = [' + JSON.stringify(server) + ']', end].join('\n');
-  const managed = /^# BEGIN Design Canvas installer\r?\n\[mcp_servers\.design_canvas\]\r?\ncommand = [^\r\n]+\r?\nargs = [^\r\n]+\r?\n# END Design Canvas installer(?=\r?$)/m;
+  // Recognize only complete installer-owned blocks, including the previous marker.
+  const managed = /^# BEGIN (Open Design|Design Canvas) installer\r?\n\[mcp_servers\.design_canvas\]\r?\ncommand = [^\r\n]+\r?\nargs = [^\r\n]+\r?\n# END \1 installer(?=\r?$)/m;
   if (previous && !managed.test(original)) {
-    throw new Error('已有自定义的 design_canvas 配置。请在 Codex 的 MCP 设置中移除旧的同名服务后重试；现有配置已保留。');
+    throw new Error('已有自定义的 Open Design 配置（design_canvas）。请在 Codex 的 MCP 设置中检查同名服务。现有配置已保留。');
   }
   const eol = original.includes('\r\n') ? '\r\n' : '\n';
   const section = block.replaceAll('\n', eol);

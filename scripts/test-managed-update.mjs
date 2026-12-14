@@ -16,7 +16,7 @@ import { installVersion, runtimeFiles } from './release/launcher.mjs';
 
 const exec = promisify(execFile);
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'design canvas update '));
+const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'open design update '));
 const base = path.join(temp, '.design-canvas', 'plugin');
 const configDir = path.join(temp, '.codex');
 const config = path.join(configDir, 'config.toml');
@@ -94,6 +94,7 @@ try {
   await fs.writeFile(path.join(unpacked, 'update-public.pem'), pem);
   await Promise.all([exec(process.execPath, [installer], { env }), exec(process.execPath, [installer], { env })]);
   const migrated = await fs.readFile(config, 'utf8');
+  assert.match(migrated, /^# BEGIN Open Design installer$/m);
   assert.ok(migrated.startsWith(original) && migrated.includes(JSON.stringify(path.join(base, 'launcher.mjs'))));
   assert.equal(await fs.readFile(legacy, 'utf8'), '// previous installation');
   await fs.writeFile(fixture, [

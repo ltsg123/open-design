@@ -500,7 +500,7 @@ try {
   assert(!/localhost|127\.0\.0\.1/.test(evil.artboards[0].html), 'A symlinked artboard file leaked /etc/hosts');
   console.log('PASS file safety: symlink reveal, symlinked artboard file');
 
-  console.log('ALL DESIGN CANVAS MCP TESTS PASSED');
+  console.log('ALL OPEN DESIGN MCP TESTS PASSED');
 } catch (err) {
   console.error(`FAIL ${err.message}`);
   process.exitCode = 1;

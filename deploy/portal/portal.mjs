@@ -58,11 +58,11 @@ await mkdir(shares, { recursive: true, mode: 0o700 });
 const css = await readFile(new URL('./style.css', import.meta.url));
 const logo = await readFile(new URL('./logo.svg', import.meta.url));
 const copyScript = await readFile(new URL('./copy-install.js', import.meta.url));
-const page = (title, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Open Design</title><link rel="icon" href="${prefix}logo.svg"><link rel="stylesheet" href="${prefix}style.css"></head><body><main><header><a href="${prefix}"><img src="${prefix}logo.svg" alt="" width="38" height="38">Open Design</a><nav aria-label="主导航"><a href="${prefix}">安装与升级</a><a href="${repo}">GitHub ↗</a><a href="${prefix}feedback">反馈</a></nav></header>${body}</main></body></html>`;
+const page = (title, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Open Design</title><link rel="icon" href="${prefix}logo.svg"><link rel="stylesheet" href="${prefix}style.css"></head><body><main><header><a href="${prefix}"><img src="${prefix}logo.svg" alt="" width="38" height="38">Open Design</a><nav aria-label="主导航"><a href="${prefix}">安装与更新</a><a href="${repo}">GitHub ↗</a><a href="${prefix}feedback">反馈</a></nav></header>${body}</main></body></html>`;
 
 function downloads(version) {
   const prompt = installPrompt();
-  return page('安装与升级', `<section class="intro home">
+  return page('安装与更新', `<section class="intro home">
     <p class="version">Codex 插件　·　v${version}</p>
     <h1>Open Design</h1>
     <p>在 Codex 对话旁打开画布。并排比较方案，拖动元素，写下批注，再让 Codex 接着改。</p>
@@ -72,18 +72,18 @@ function downloads(version) {
     <details id="prompt-details"><summary>查看安装指令</summary><textarea id="install-prompt" readonly rows="9" aria-label="给 Codex 的安装说明">${prompt.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</textarea></details>
     <script src="${prefix}copy-install.js" defer></script>
   </section>
-  <section class="card" id="upgrade"><h2>从 Design Canvas 升级</h2>
-    <p>不用删除旧项目。先备份画稿和 Codex 配置，按原来的安装方式更新。</p>
-    <div class="upgrade"><div><h3>插件市场安装</h3>
-    <p>继续使用原市场，依次运行以下两行命令。插件标识仍为 <code>design-canvas</code>。</p>
-    <pre><code>codex plugin marketplace upgrade design-canvas
-codex plugin add design-canvas@design-canvas</code></pre></div>
-    <div><h3>ZIP 独立安装</h3>
-    <p><a href="${zip}">从 GitHub 下载新版 ZIP ↗</a>，旧版请手动更新。解压后在该目录运行以下命令，需要 Node.js 20 或以上版本。</p>
+  <section class="card" id="upgrade"><h2>安装与更新 Open Design</h2>
+    <p>选择一种安装方式。更新前请先备份本地画稿和 Codex 配置。</p>
+    <div class="upgrade"><div><h3>通过 Codex 安装</h3>
+    <p>点击上方「复制给 Codex 安装」，把指令粘贴到对话中。也可以在终端手动安装。</p>
+    <p><a href="${repo}/blob/main/docs/cli.md#install">CLI 安装命令 ↗</a>　<a href="${repo}/blob/main/docs/cli.md#update">更新插件 ↗</a></p></div>
+    <div><h3>通过 ZIP 安装</h3>
+    <p><a href="${zip}">从 GitHub 下载 ZIP ↗</a>，解压后用 Node.js 20 或以上版本运行安装脚本。更新时重复此步骤。</p>
     <pre><code>node install-codex.mjs</code></pre></div></div>
-    <p>更新后重启 Codex。画稿和批注仍保存在 <code>~/.design-canvas/boards</code>。两种方式选一种即可。</p>
+    <p>完成后重启 Codex。画稿与批注保存在本机。</p>
   </section>
-  <section class="first"><h2>第一次使用</h2><p>把安装指令粘贴到 Codex 完成安装。重启后打开一个新对话，试试这样说。</p>
+
+  <section class="first"><h2>第一次使用</h2><p>在 Codex 打开新对话，试试这样说。</p>
     <blockquote>打开 Open Design，给早安咖啡社设计一张海报和一张菜单。用蓝色和奶油白，画一只橙色笑脸杯。</blockquote>
     <p><a href="${repo}#readme">使用指南与演示 ↗</a>　<a href="${latest}">版本记录与校验文件 ↗</a></p>
   </section>

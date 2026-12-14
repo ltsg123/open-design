@@ -168,7 +168,7 @@ export function ShareExportPopover({ title, projectId, boardCount, hasPageArtboa
           </div>
         </div>
         <input id="publish-endpoint" type="url" aria-label="发布地址" autoComplete="off" spellCheck={false} maxLength={2048} disabled={publishing}
-          placeholder="https://preview.example.com/design-canvas/share" value={address} onChange={e => editAddress(e.target.value)}
+          placeholder="https://preview.example.com/share" value={address} onChange={e => editAddress(e.target.value)}
           className="w-full rounded-md border border-black/15 px-2.5 py-2 text-xs outline-offset-1"/>
         {address && !endpoint ? <p role="alert" className="text-xs mt-1.5 text-red-700">请填公网 HTTPS 接口地址，不含账号、参数或锚点。</p>
           : <p role="status" className="text-xs mt-1.5 text-[#6B6A67]">{notice || (endpoint ? '确认将发布至 ' + endpoint.host : '填写自有发布接口，留空可直接导出文件。')}</p>}

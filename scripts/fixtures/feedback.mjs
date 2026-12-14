@@ -48,7 +48,7 @@ export async function testFeedback(browser, url, tempDir, exportDir) {
       const folder = panel ? exportDir : browserDownloads;
       let name;
       for (let i = 0; i < 100 && !name; i++) {
-        name = (await fs.readdir(folder)).find(file => /^design-canvas-feedback-.*\.md$/.test(file));
+        name = (await fs.readdir(folder)).find(file => /^open-design-feedback-.*\.md$/.test(file));
         if (!name) await new Promise(resolve => setTimeout(resolve, 40));
       }
       assert.ok(name, 'Expected a Markdown feedback file');
