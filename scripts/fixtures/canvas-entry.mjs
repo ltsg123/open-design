@@ -241,6 +241,10 @@ async function secondOpen({ ui, open, tool, data }, delayedAck) {
       // delayed case that reply reports a revision the save hasn't confirmed.
       await saved(async () => polls, n => n >= 2);
       acknowledge();
+      // CDP sends keys to the focused frame. A drag can finish with focus
+      // still on the outer host. Target the editor before testing its undo stack.
+      await ui.evaluate(`${viewport}.focus({ preventScroll: true })`);
+      await ui.waitFor(`${child.doc}.hasFocus() && ${child.doc}.activeElement === ${viewport}`);
       await child.key('z','KeyZ',2);
       await ui.waitFor(at(before.x, before.y));
       await persisted(before.x, before.y);
