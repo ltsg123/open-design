@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ArtboardLineSelection } from '../types/design';
@@ -54,7 +55,7 @@ export function ArtboardLineHandles({ line, onEdit }: { line: ArtboardLineSelect
 
   return <><div ref={layer} className="absolute inset-0 pointer-events-none">
     {(['start', 'end'] as const).map(endpoint => <button key={endpoint} type="button" data-line-endpoint={endpoint}
-      tabIndex={-1} aria-label={`Move ${endpoint} endpoint`}
+      tabIndex={-1} aria-label={t("Move {0} endpoint", endpoint)}
       className="absolute w-[9px] h-[9px] border-[1.5px] border-[#3783BD] bg-white pointer-events-auto cursor-crosshair"
       style={{ left: line[endpoint].x, top: line[endpoint].y, transform: 'translate(-50%, -50%) scale(var(--line-handle-scale, 1))' }}
       onPointerDown={event => {

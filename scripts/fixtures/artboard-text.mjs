@@ -48,7 +48,7 @@ export async function testArtboardText(browser, url, artboardId) {
   await waitFor(`${latestInfo}?.text === 'Edited title' && !${latestInfo}.editingText`);
 
   await key('t', 'KeyT', 84);
-  const tool = 'document.querySelector(\'button[title="添加文字 (T)"]\')';
+  const tool = 'document.querySelector(\'button[title="Add text (T)"]\')';
   await waitFor(`${tool}.getAttribute('aria-pressed') === 'true'`);
   await click(x, y);
   await waitFor(`${tool}.getAttribute('aria-pressed') === 'false' && ${latestInfo}?.text === 'Your text here' && ${latestInfo}.editingText`);

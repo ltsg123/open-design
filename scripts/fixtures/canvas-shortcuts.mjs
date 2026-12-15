@@ -106,7 +106,7 @@ export async function testCanvasShortcuts(browser, browserUrl, tool, blank) {
   await key('z', 'KeyZ', 90, 4);
   await waitFor("window.shortcutInner?.selector === '#vector' && window.shortcutInner?.rect.top === 90");
   await key('Escape', 'Escape', 27);
-  await waitFor(`!document.querySelector('[role="toolbar"][aria-label="选择操作"]')`);
+  await waitFor(`!document.querySelector('[role="toolbar"][aria-label="Selection actions"]')`);
   await click(inside);
   await waitFor(`document.activeElement === ${frame} && window.shortcutInner?.selector === '#word'`);
   await selectAll();
@@ -180,15 +180,15 @@ export async function testCanvasShortcuts(browser, browserUrl, tool, blank) {
   await waitFor(`${zoom} === 100`);
   const activeTool = title => `!!document.querySelector('button[aria-pressed="true"][title^="${title}"]')`;
   await key('a', 'KeyA', 65);
-  await waitFor(activeTool('新建画板'));
+  await waitFor(activeTool('New artboard'));
   await key('s', 'KeyS', 83);
-  await waitFor(activeTool('添加便签'));
+  await waitFor(activeTool('Add sticky note'));
   await key('f', 'KeyF', 70);
-  assert.ok(await evaluate(activeTool('添加便签')), 'F leaves the current tool active');
+  assert.ok(await evaluate(activeTool('Add sticky note')), 'F leaves the current tool active');
   await key('p', 'KeyP', 80);
-  await waitFor(activeTool('自由画笔'));
+  await waitFor(activeTool('Pencil'));
   await key('n', 'KeyN', 78);
-  await waitFor(activeTool('选择 / 编辑元素'));
+  await waitFor(activeTool('Select or edit'));
   await key('c', 'KeyC', 67, 4);
   await waitFor('window.shortcutWrites === 3');
   assert.deepEqual((await evaluate(clipboard)).items.map(item => item.data.id), [board.id], 'N selects the next artboard');
@@ -202,7 +202,7 @@ export async function testCanvasShortcuts(browser, browserUrl, tool, blank) {
     }
   })()`);
   assert.ok(blankPoint, 'An empty patch of the canvas is visible');
-  const firstBoardButton = `document.querySelector('[data-canvas-object="${board.id}"] button[title="双击重命名画板"]')`;
+  const firstBoardButton = `document.querySelector('[data-canvas-object="${board.id}"] button[title="Double-click to rename artboard"]')`;
   await click(blankPoint);
   await key('Tab', 'Tab', 9);
   await waitFor(`document.activeElement === ${firstBoardButton} && ${firstBoardButton}.getAttribute('aria-pressed') === 'false'`);

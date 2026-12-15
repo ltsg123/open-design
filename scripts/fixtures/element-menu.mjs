@@ -131,7 +131,7 @@ export async function testElementMenu(browser, url) {
   await evaluate("localStorage.removeItem('design-canvas.clipboard.v1')");
   await click(...await point('#title'));
   const selected = await frame("document.querySelector('#title').getBoundingClientRect().toJSON()");
-  const toolbar = await waitFor(`document.querySelector('[aria-label="选择操作"]')?.getBoundingClientRect().toJSON()`);
+  const toolbar = await waitFor(`document.querySelector('[aria-label="Selection actions"]')?.getBoundingClientRect().toJSON()`);
   const scale = initialBox.width / 480;
   assert.ok(toolbar.bottom <= initialBox.y + selected.top * scale + 1 ||
     toolbar.top >= initialBox.y + selected.bottom * scale - 1, 'The toolbar leaves its selected element exposed');

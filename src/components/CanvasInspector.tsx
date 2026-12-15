@@ -1,3 +1,4 @@
+import { shapeName, t } from '../i18n';
 import { NoteTextStylePicker } from './NoteTextStylePicker';
 import { stickyPalette, stickySwatch } from '../utils/stickyColors';
 import { lineCaps, lineEndpoints } from '../utils/lineGeometry';
@@ -86,11 +87,11 @@ interface CanvasInspectorProps {
   onDeleteSelected: () => void;
 }
 
-const SHADOW_PRESETS: { id: string; label: string; css: string }[] = [
-  { id: 'none', label: 'None', css: 'none' },
-  { id: 'soft', label: 'Soft', css: '0 4px 16px -4px rgba(15, 23, 42, 0.12)' },
-  { id: 'card', label: 'Card', css: '0 10px 28px -8px rgba(15, 23, 42, 0.18)' },
-  { id: 'elevated', label: 'Float', css: '0 20px 44px -12px rgba(15, 23, 42, 0.28)' },
+const shadowPresets = (): { id: string; label: string; css: string }[] => [
+  { id: 'none', label: t('None'), css: 'none' },
+  { id: 'soft', label: t('Soft'), css: '0 4px 16px -4px rgba(15, 23, 42, 0.12)' },
+  { id: 'card', label: t('Card'), css: '0 10px 28px -8px rgba(15, 23, 42, 0.18)' },
+  { id: 'elevated', label: t('Float'), css: '0 20px 44px -12px rgba(15, 23, 42, 0.28)' },
 ];
 
 type SizeMode = 'fixed' | 'hug' | 'fill';
@@ -194,7 +195,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   // Controlled drafts keyed to active innerElement
   const innerKey = JSON.stringify([selectedArtboard?.id, innerElement?.selectors]);
   const multiElement = (innerElement?.selectors.length ?? 0) > 1;
-  const selectionLabel = multiElement ? `${innerElement!.selectors.length} 个元素` : '';
+  const selectionLabel = multiElement ? t("{0} elements", innerElement!.selectors.length) : '';
   const [widthDraft, setWidthDraft] = useState(innerElement?.styles.width || '');
   const [heightDraft, setHeightDraft] = useState(innerElement?.styles.height || '');
   const [minHeightDraft, setMinHeightDraft] = useState(innerElement?.styles.minHeight || '');
@@ -297,7 +298,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             onClick={(event) => onSelectDomNode?.(artboardId, node.selector, event.shiftKey)}
           >
             {hasChildren ? (
-              <button aria-label={`切换子图层 · ${node.label}`} aria-expanded={isExp}
+              <button aria-label={t("Toggle child layers · {0}", node.label)} aria-expanded={isExp}
                 onClick={(e) => {
                   e.stopPropagation();
                   setExpandedDomNodes((m) => ({ ...m, [key]: !m[key] }));
@@ -338,7 +339,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
     >
       <div
         role="separator"
-        aria-label="Resize properties panel"
+        aria-label={t("Resize properties panel")}
         aria-orientation="vertical"
         aria-controls={inspectorId}
         aria-valuemin={minWidth}
@@ -372,7 +373,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
       />
       {/* Top 3-Tab Switcher (Properties | Code | Tweaks) + Close */}
       <div className="h-[40px] shrink-0 px-2.5 border-b border-[#141413]/[0.08] flex items-center justify-between">
-        <div role="tablist" aria-label="Inspector" className="flex items-center gap-0.5" onKeyDown={(e) => {
+        <div role="tablist" aria-label={t("Inspector")} className="flex items-center gap-0.5" onKeyDown={(e) => {
           const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
           const current = tabs.indexOf(e.target as HTMLButtonElement);
           let next = current;
@@ -388,9 +389,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
         }}>
           {(
             [
-              { id: 'properties', label: 'Properties' },
-              { id: 'code', label: 'Code' },
-              { id: 'tweaks', label: 'Tweaks' },
+              { id: 'properties', label: t("Properties") },
+              { id: 'code', label: t("Code") },
+              { id: 'tweaks', label: t("Tweaks") },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -417,7 +418,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
         </div>
         <button
           onClick={onClose}
-          title="收起检视器"
+          title={t("Collapse inspector")}
           className="w-6 h-6 rounded-md text-[#8C8A82] hover:text-[#141413] hover:bg-[#F3F2EC] flex items-center justify-center cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
@@ -441,7 +442,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   }`}
                 >
                   <Type className="w-3 h-3 shrink-0 opacity-65" />
-                  <span className="truncate">Title “{h.text || 'Empty'}”</span>
+                  <span className="truncate">{t("Title “")}{h.text || t("Empty")}”</span>
                 </button>
               );
             })}
@@ -461,7 +462,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   >
                     <span className="flex items-center gap-1 min-w-0">
                       <button
-                        title="展开内部图层树"
+                        title={t("Expand layers")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setExpandedArtboards((m) => ({ ...m, [ab.id]: !m[ab.id] }));
@@ -507,7 +508,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 >
                   <StickyNote fill={stickySwatch(sn.color).fill} className="w-3 h-3 shrink-0" />
                   <span className="truncate">
-                    Note “{sn.title || sn.bullets[0] || '便签'}”
+                    {t("Note “")}{sn.title || sn.bullets[0] || t("Sticky note")}”
                   </span>
                 </button>
               );
@@ -526,7 +527,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 >
                   <Square className="w-3 h-3 shrink-0 opacity-65" />
                   <span className="truncate capitalize">
-                    {sh.kind === 'ellipse' ? 'Oval' : sh.kind}
+                    {shapeName(sh.kind)}
                   </span>
                 </button>
               );
@@ -538,7 +539,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             <div className="px-2.5 py-1.5 border-t border-[#141413]/[0.06] bg-[#FAF9F7] flex items-center justify-between text-[#5E5D59]">
               <div className="flex items-center gap-0.5">
                 <IconMicroBtn
-                  title="左对齐" disabled={alignmentDisabled}
+                  title={t("Align left")} disabled={alignmentDisabled}
                   onClick={() =>
                     innerElement && onUpdateInnerStyle
                       ? onUpdateInnerStyle({ textAlign: 'left' })
@@ -548,7 +549,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   <AlignLeft className="w-3.5 h-3.5" />
                 </IconMicroBtn>
                 <IconMicroBtn
-                  title="水平居中" disabled={alignmentDisabled}
+                  title={t("Center horizontally")} disabled={alignmentDisabled}
                   onClick={() =>
                     innerElement && onUpdateInnerStyle
                       ? onUpdateInnerStyle({ textAlign: 'center' })
@@ -558,7 +559,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   <AlignCenter className="w-3.5 h-3.5" />
                 </IconMicroBtn>
                 <IconMicroBtn
-                  title="右对齐" disabled={alignmentDisabled}
+                  title={t("Align right")} disabled={alignmentDisabled}
                   onClick={() =>
                     innerElement && onUpdateInnerStyle
                       ? onUpdateInnerStyle({ textAlign: 'right' })
@@ -570,7 +571,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               </div>
               <div className="flex items-center gap-0.5">
                 <IconMicroBtn
-                  title="复制 (⌘D)"
+                  title={t("Duplicate (⌘D)")}
                   onClick={() =>
                     innerElement && onDuplicateInnerElement
                       ? onDuplicateInnerElement()
@@ -582,7 +583,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 {exactArtboard && !innerElement && (
                   <>
                     <IconMicroBtn
-                      title={exactArtboard.hidden ? '显示画板' : '隐藏画板'}
+                      title={exactArtboard.hidden ? t("Show artboard") : t("Hide artboard")}
                       onClick={() =>
                         onUpdateArtboardMeta(exactArtboard.id, { hidden: !exactArtboard.hidden })
                       }
@@ -594,7 +595,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       )}
                     </IconMicroBtn>
                     <IconMicroBtn
-                      title={exactArtboard.locked ? '解锁位置' : '锁定位置'}
+                      title={exactArtboard.locked ? t("Unlock position") : t("Lock position")}
                       onClick={() =>
                         onUpdateArtboardMeta(exactArtboard.id, { locked: !exactArtboard.locked })
                       }
@@ -608,7 +609,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   </>
                 )}
                 <IconMicroBtn
-                  title="删除"
+                  title={t("Delete")}
                   danger
                   onClick={() =>
                     innerElement && onDeleteInnerElement ? onDeleteInnerElement() : onDeleteSelected()
@@ -638,13 +639,13 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     className="text-[11px] text-[#5E5D59] hover:text-[#141413] bg-white border border-[#141413]/[0.09] px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 cursor-pointer shrink-0"
                   >
                     <ArrowUpLeft className="w-3 h-3" />
-                    父级
+                    {t("Parent")}
                   </button>
                 )}
               </div>
 
               {innerElement.isTextEditable && onUpdateInnerText && (
-                <PropSection title="Content">
+                <PropSection title={t("Content")}>
                   <textarea
                     rows={3}
                     value={innerElement.text}
@@ -655,9 +656,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               )}
 
               {/* Size Section with Hug / Fill / Fixed dropdowns */}
-              <PropSection title="Size">
+              <PropSection title={t("Size")}>
                 <div className="space-y-1.5">
-                  <PropRow label="Width">
+                  <PropRow label={t("Width")}>
                     <div className="flex items-center gap-1 w-full">
                       <input
                         type="text"
@@ -689,13 +690,13 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         }}
                         className="w-[58px] h-7 px-1 rounded-md bg-[#F3F3F1] text-[11px] text-[#4A4945] outline-none cursor-pointer shrink-0"
                       >
-                        <option value="hug">Hug</option>
-                        <option value="fill">Fill</option>
-                        <option value="fixed">Fixed</option>
+                        <option value="hug">{t("Hug")}</option>
+                        <option value="fill">{t("Fill")}</option>
+                        <option value="fixed">{t("Fixed")}</option>
                       </select>
                     </div>
                   </PropRow>
-                  <PropRow label="Height">
+                  <PropRow label={t("Height")}>
                     <div className="flex items-center gap-1 w-full">
                       <input
                         type="text"
@@ -727,13 +728,13 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         }}
                         className="w-[58px] h-7 px-1 rounded-md bg-[#F3F3F1] text-[11px] text-[#4A4945] outline-none cursor-pointer shrink-0"
                       >
-                        <option value="hug">Hug</option>
-                        <option value="fill">Fill</option>
-                        <option value="fixed">Fixed</option>
+                        <option value="hug">{t("Hug")}</option>
+                        <option value="fill">{t("Fill")}</option>
+                        <option value="fixed">{t("Fixed")}</option>
                       </select>
                     </div>
                   </PropRow>
-                  <PropRow label="Min height">
+                  <PropRow label={t("Min height")}>
                     <input
                       type="text"
                       value={minHeightDraft}
@@ -751,21 +752,21 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] border border-transparent focus:border-[#2563EB] font-mono-code text-[11px] outline-none"
                     />
                   </PropRow>
-                  <PropRow label="Position">
+                  <PropRow label={t("Position")}>
                     <select
-                      aria-label="Position"
+                      aria-label={t("Position")}
                       value={innerElement.styles.position || 'static'}
                       onChange={(e) => onUpdateInnerStyle({ position: e.target.value })}
                       className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none cursor-pointer"
                     >
-                      <option value="static">Inline</option>
-                      <option value="relative">Relative</option>
-                      <option value="absolute">Absolute</option>
-                      <option value="fixed">Fixed</option>
-                      <option value="sticky">Sticky</option>
+                      <option value="static">{t("Inline")}</option>
+                      <option value="relative">{t("Relative")}</option>
+                      <option value="absolute">{t("Absolute")}</option>
+                      <option value="fixed">{t("Fixed")}</option>
+                      <option value="sticky">{t("Sticky")}</option>
                     </select>
                   </PropRow>
-                  <PropRow label="Grow">
+                  <PropRow label={t("Grow")}>
                     <CompactNumber
                       value={parseFloat(innerElement.styles.flexGrow || '0') || 0}
                       min={0}
@@ -777,9 +778,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               </PropSection>
 
               {/* Layout Section */}
-              <PropSection title="Layout">
+              <PropSection title={t("Layout")}>
                 <div className="space-y-1.5">
-                  <PropRow label="Layout">
+                  <PropRow label={t("Layout")}>
                     <select
                       value={
                         innerElement.styles.display?.includes('grid')
@@ -791,13 +792,13 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       onChange={(e) => onUpdateInnerStyle({ display: e.target.value })}
                       className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none cursor-pointer"
                     >
-                      <option value="block">Block</option>
-                      <option value="flex">Flex</option>
-                      <option value="grid">Grid</option>
+                      <option value="block">{t("Block")}</option>
+                      <option value="flex">{t("Flex")}</option>
+                      <option value="grid">{t("Grid")}</option>
                     </select>
                   </PropRow>
                   {innerElement.styles.display?.includes('flex') && (
-                    <PropRow label="Direction">
+                    <PropRow label={t("Direction")}>
                       <div className="grid grid-cols-2 bg-[#F3F2EC] p-0.5 rounded-md h-7 w-full text-[11px]">
                         {(['row', 'column'] as const).map((dir) => (
                           <button
@@ -817,7 +818,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   )}
                   {innerElement.styles.display?.includes('grid') && (
                     <>
-                      <PropRow label="Columns">
+                      <PropRow label={t("Columns")}>
                         <input
                           type="text"
                           value={gridColsDraft}
@@ -835,7 +836,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] border border-transparent focus:border-[#2563EB] font-mono-code text-[11px] outline-none"
                         />
                       </PropRow>
-                      <PropRow label="Rows">
+                      <PropRow label={t("Rows")}>
                         <input
                           type="text"
                           value={gridRowsDraft}
@@ -855,7 +856,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       </PropRow>
                     </>
                   )}
-                  <PropRow label="Gap">
+                  <PropRow label={t("Gap")}>
                     <input
                       type="text"
                       value={gapDraft}
@@ -873,7 +874,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] border border-transparent focus:border-[#2563EB] font-mono-code text-[11px] outline-none"
                     />
                   </PropRow>
-                  <PropRow label="Padding">
+                  <PropRow label={t("Padding")}>
                     <div className="flex items-center gap-1 w-full">
                       <CompactNumber
                         value={parsePx(innerElement.styles.paddingTop, 0)}
@@ -882,7 +883,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       />
                       <button
                         onClick={() => setExpandedPad((v) => !v)}
-                        title="四边独立内边距"
+                        title={t("Set padding for each side")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 cursor-pointer ${
                           expandedPad
                             ? 'bg-[#2563EB]/12 text-[#2563EB]'
@@ -925,11 +926,11 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
 
               {/* Typography Section (shown for text elements) */}
               {!innerElement.isContainer && (
-                <PropSection title="Typography">
+                <PropSection title={t("Typography")}>
                   <div className="space-y-1.5">
                     <div className="grid grid-cols-2 gap-1.5">
                       <div>
-                        <span className="block text-[10.5px] text-[#8C8A82] mb-0.5">Size</span>
+                        <span className="block text-[10.5px] text-[#8C8A82] mb-0.5">{t("Size")}</span>
                         <CompactNumber
                           value={parsePx(innerElement.styles.fontSize, 13)}
                           suffix="px"
@@ -939,22 +940,22 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         />
                       </div>
                       <div>
-                        <span className="block text-[10.5px] text-[#8C8A82] mb-0.5">Weight</span>
+                        <span className="block text-[10.5px] text-[#8C8A82] mb-0.5">{t("Weight")}</span>
                         <select
                           value={String(parseInt(innerElement.styles.fontWeight, 10) || 400)}
                           onChange={(e) => onUpdateInnerStyle({ fontWeight: e.target.value })}
                           className="w-full h-7 px-1.5 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none"
                         >
-                          <option value="400">Regular</option>
-                          <option value="500">Medium</option>
-                          <option value="600">Semibold</option>
-                          <option value="700">Bold</option>
+                          <option value="400">{t("Regular")}</option>
+                          <option value="500">{t("Medium")}</option>
+                          <option value="600">{t("Semibold")}</option>
+                          <option value="700">{t("Bold")}</option>
                         </select>
                       </div>
                     </div>
-                    <PropRow label="Color">
+                    <PropRow label={t("Color")}>
                       <ColorPicker showLabel
-                        label="Text color" category="text" mixed={innerElement.mixedStyles.includes('color')} value={innerElement.styles.color || '#141413'}
+                        label={t("Text color")} category="text" mixed={innerElement.mixedStyles.includes('color')} value={innerElement.styles.color || '#141413'}
                         onChange={(c) => onUpdateInnerStyle({ color: c })}
                       />
                     </PropRow>
@@ -963,19 +964,19 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               )}
 
               {/* Appearance Section (Fill / Opacity / Radius / 4-State Border) */}
-              <PropSection title="Appearance">
+              <PropSection title={t("Appearance")}>
                 <div className="space-y-2">
-                  <PropRow label="Fill">
+                  <PropRow label={t("Fill")}>
                     <div className="flex items-center gap-1 w-full">
                       <ColorPicker showLabel
                         value={innerElement.styles.backgroundColor || ''}
-                        label="Fill"
+                        label={t("Fill")}
                         onChange={(c) => onUpdateInnerStyle({ backgroundColor: c })}
                         fullWidth
                       />
                       {innerElement.styles.backgroundColor && (
                         <button
-                          title="清除填充"
+                          title={t("Clear fill")}
                           onClick={() => onUpdateInnerStyle({ backgroundColor: 'transparent' })}
                           className="w-6 h-6 rounded hover:bg-[#F3F2EC] text-[#8C8A82] flex items-center justify-center shrink-0 cursor-pointer"
                         >
@@ -984,7 +985,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       )}
                     </div>
                   </PropRow>
-                  <PropRow label="Opacity">
+                  <PropRow label={t("Opacity")}>
                     <div className="flex items-center gap-2 w-full">
                       <span className="h-7 px-2 rounded-md bg-[#F3F3F1] font-mono-code text-[11px] text-[#141413] inline-flex items-center shrink-0">
                         {parseOpacityPct(innerElement.styles.opacity, 100)}%
@@ -1001,7 +1002,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       />
                     </div>
                   </PropRow>
-                  <PropRow label="Radius">
+                  <PropRow label={t("Radius")}>
                     <CompactNumber
                       value={parsePx(innerElement.styles.borderRadius, 0)}
                       suffix="px"
@@ -1010,7 +1011,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       onChange={(v) => onUpdateInnerStyle({ borderRadius: `${v}px` })}
                     />
                   </PropRow>
-                  <PropRow label="Border">
+                  <PropRow label={t("Border")}>
                     <BorderStyleToggle
                       value={
                         parsePx(innerElement.styles.borderWidth, 0) === 0 ||
@@ -1037,7 +1038,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       <PropRow label="">
                         <div className="flex items-center gap-1 w-full">
                           <CompactNumber
-                            label="Border width"
+                            label={t("Border width")}
                             value={parsePx(innerElement.styles.borderWidth, 1)}
                             suffix="px"
                             min={1}
@@ -1045,7 +1046,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                             onChange={(w) => onUpdateInnerStyle({ borderWidth: `${w}px` })}
                           />
                           <ColorPicker showLabel
-                            label="Stroke" category="border" value={innerElement.styles.borderColor || '#D4D4D0'}
+                            label={t("Stroke")} category="border" value={innerElement.styles.borderColor || '#D4D4D0'}
                             onChange={(c) => onUpdateInnerStyle({ borderColor: c })}
                           />
                         </div>
@@ -1057,8 +1058,8 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               {/* Effects Section (collapsible via + button) */}
               <div className="px-3.5 py-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11.5px] font-semibold text-[#141413]">Effects</span>
-                  <button aria-label="切换效果" aria-expanded={showEffects}
+                  <span className="text-[11.5px] font-semibold text-[#141413]">{t("Effects")}</span>
+                  <button aria-label={t("Toggle effects")} aria-expanded={showEffects}
                     onClick={() => setShowEffects((v) => !v)}
                     className="w-5 h-5 rounded hover:bg-[#F3F2EC] text-[#5E5D59] flex items-center justify-center cursor-pointer"
                   >
@@ -1067,19 +1068,19 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </div>
                 {showEffects && (
                   <div className="mt-2">
-                    <PropRow label="Shadow">
+                    <PropRow label={t("Shadow")}>
                       <select
                         value={
-                          SHADOW_PRESETS.find((p) => p.css === innerElement.styles.boxShadow)?.id ||
+                          shadowPresets().find((p) => p.css === innerElement.styles.boxShadow)?.id ||
                           (innerElement.styles.boxShadow ? 'card' : 'none')
                         }
                         onChange={(e) => {
-                          const found = SHADOW_PRESETS.find((p) => p.id === e.target.value);
+                          const found = shadowPresets().find((p) => p.id === e.target.value);
                           if (found) onUpdateInnerStyle({ boxShadow: found.css });
                         }}
                         className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none"
                       >
-                        {SHADOW_PRESETS.map((p) => (
+                        {shadowPresets().map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.label}
                           </option>
@@ -1092,9 +1093,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
 
               {/* Link Section (URL input + Artboard destination) */}
               {!multiElement && onUpdateInnerAttr && (
-                <PropSection title="Link">
+                <PropSection title={t("Link")}>
                   <div className="space-y-1.5">
-                    <PropRow label="Destination">
+                    <PropRow label={t("Destination")}>
                       <input
                         type="text"
                         value={linkUrlDraft}
@@ -1107,7 +1108,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] border border-transparent focus:border-[#2563EB] text-[11px] outline-none"
                       />
                     </PropRow>
-                    <PropRow label="Artboard">
+                    <PropRow label={t("Artboard")}>
                       <select
                         value={innerElement.linkTarget || ''}
                         onChange={(e) =>
@@ -1115,7 +1116,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         }
                         className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none"
                       >
-                        <option value="">None</option>
+                        <option value="">{t("None")}</option>
                         {artboards.map((ab) => (
                           <option key={ab.id} value={ab.id}>
                             {ab.title}
@@ -1133,7 +1134,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="w-full flex items-center justify-between text-[11.5px] font-semibold text-[#141413] cursor-pointer"
                 >
-                  <span>Advanced</span>
+                  <span>{t("Advanced")}</span>
                   {showAdvanced ? (
                     <ChevronDown className="w-3.5 h-3.5 text-[#8C8A82]" />
                   ) : (
@@ -1143,7 +1144,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 {showAdvanced && (
                   <div className="mt-2 space-y-2">
                     {!multiElement && onUpdateInnerAttr && (
-                      <PropRow label="Class">
+                      <PropRow label={t("Class")}>
                         <input
                           type="text"
                           value={classDraft}
@@ -1175,7 +1176,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         className="w-1/2 h-7 px-1.5 rounded-md bg-[#F3F3F1] font-mono-code text-[10.5px] outline-none"
                       />
                       <button
-                        title="应用样式"
+                        title={t("Apply style")}
                         onClick={() => {
                           if (!customCssKey.trim()) return;
                           onUpdateInnerStyle({ [customCssKey.trim()]: customCssVal.trim() });
@@ -1194,7 +1195,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
           ) : exactArtboard ? (
             /* Case B: Selected Artboard on Canvas (focused strictly on geometry & appearance; Tweaks live in Tweaks tab!) */
             <>
-              <PropSection title="Artboard">
+              <PropSection title={t("Artboard")}>
                 <div className="space-y-2">
                   <input
                     type="text"
@@ -1210,15 +1211,15 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       className="w-full h-7 rounded-md bg-[#2563EB]/[0.09] hover:bg-[#2563EB]/[0.15] text-[#2563EB] font-medium text-[11.5px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Layers className="w-3.5 h-3.5" />
-                      <span>点选画板内部元素</span>
+                      <span>{t("Select an element on the artboard")}</span>
                     </button>
                   )}
                 </div>
               </PropSection>
 
-              <PropSection title="Size">
+              <PropSection title={t("Size")}>
                 <div className="space-y-1.5">
-                  <PropRow label="Width">
+                  <PropRow label={t("Width")}>
                     <CompactNumber
                       value={Math.round(exactArtboard.width)}
                       suffix="px"
@@ -1229,7 +1230,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       }
                     />
                   </PropRow>
-                  <PropRow label="Height">
+                  <PropRow label={t("Height")}>
                     <CompactNumber
                       value={Math.round(exactArtboard.height)}
                       suffix="px"
@@ -1260,9 +1261,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   </div>
                   <div className="grid grid-cols-3 gap-1 pt-1">
                     {[
-                      { label: 'Desktop', w: 1440, h: 1024 },
-                      { label: 'Tablet', w: 834, h: 1194 },
-                      { label: 'Mobile', w: 390, h: 844 },
+                      { label: t("Desktop"), w: 1440, h: 1024 },
+                      { label: t("Tablet"), w: 834, h: 1194 },
+                      { label: t("Mobile"), w: 390, h: 844 },
                     ].map((p) => (
                       <button
                         key={p.label}
@@ -1278,9 +1279,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </div>
               </PropSection>
 
-              <PropSection title="Appearance">
+              <PropSection title={t("Appearance")}>
                 <div className="space-y-2">
-                  <PropRow label="Opacity">
+                  <PropRow label={t("Opacity")}>
                     <div className="flex items-center gap-2 w-full">
                       <span className="h-7 px-2 rounded-md bg-[#F3F3F1] font-mono-code text-[11px] text-[#141413] inline-flex items-center shrink-0">
                         {Math.round((exactArtboard.opacity ?? 1) * 100)}%
@@ -1299,7 +1300,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       />
                     </div>
                   </PropRow>
-                  <PropRow label="Radius">
+                  <PropRow label={t("Radius")}>
                     <CompactNumber
                       value={exactArtboard.borderRadius ?? 6}
                       suffix="px"
@@ -1308,7 +1309,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       onChange={(v) => onUpdateArtboardMeta(exactArtboard.id, { borderRadius: v })}
                     />
                   </PropRow>
-                  <PropRow label="Border">
+                  <PropRow label={t("Border")}>
                     <BorderStyleToggle
                       value={exactArtboard.borderStyle || 'none'}
                       onChange={(bs) =>
@@ -1320,7 +1321,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       }
                     />
                   </PropRow>
-                  <PropRow label="Shadow">
+                  <PropRow label={t("Shadow")}>
                     <select
                       value={exactArtboard.shadow || 'card'}
                       onChange={(e) =>
@@ -1330,10 +1331,10 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       }
                       className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none"
                     >
-                      <option value="none">None</option>
-                      <option value="soft">Soft</option>
-                      <option value="card">Card</option>
-                      <option value="elevated">Elevated</option>
+                      <option value="none">{t("None")}</option>
+                      <option value="soft">{t("Soft")}</option>
+                      <option value="card">{t("Card")}</option>
+                      <option value="elevated">{t("Elevated")}</option>
                     </select>
                   </PropRow>
                 </div>
@@ -1341,7 +1342,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
 
               <div className="px-3.5 py-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-[#8C8A82]">
-                  <span>File</span>
+                  <span>{t("File")}</span>
                   <span className="font-mono-code text-[#5E5D59] truncate max-w-[165px]">
                     {exactArtboard.fileName}
                   </span>
@@ -1351,29 +1352,29 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   className="w-full h-7 rounded-lg border border-[#B84A39]/25 text-[#B84A39] hover:bg-[#B84A39]/[0.07] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  删除画板
+                  {t("Delete artboard")}
                 </button>
               </div>
             </>
           ) : exactSticky ? (
             /* Case C: Selected Sticky Note */
             <>
-              <PropSection title="Sticky Note">
+              <PropSection title={t("Sticky Note")}>
                 <input
                   type="text"
                   value={exactSticky.title}
-                  placeholder="可选标题"
+                  placeholder={t("Optional title")}
                   onChange={(e) => onUpdateSticky(exactSticky.id, { title: e.target.value })}
                   className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[12px] outline-none"
                 />
               </PropSection>
-              <PropSection title="Appearance">
+              <PropSection title={t("Appearance")}>
                 <div className="space-y-2">
-                  <PropRow label="Color">
+                  <PropRow label={t("Color")}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {stickyPalette.map((swatch) => (
                         <button
-                          key={swatch.id} title={swatch.label} aria-label={swatch.label}
+                          key={swatch.id} title={t(swatch.label)} aria-label={t(swatch.label)}
                           aria-pressed={exactSticky.color === swatch.id}
                           onClick={() => onUpdateSticky(exactSticky.id, { color: swatch.id })}
                           style={{ backgroundColor: swatch.fill }}
@@ -1386,7 +1387,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       ))}
                     </div>
                   </PropRow>
-                  <PropRow label="Width">
+                  <PropRow label={t("Width")}>
                     <CompactNumber
                       value={Math.round(exactSticky.width)}
                       suffix="px"
@@ -1403,14 +1404,14 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   className="w-full h-7 rounded-lg border border-[#B84A39]/25 text-[#B84A39] hover:bg-[#B84A39]/[0.07] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  删除便签
+                  {t("Delete note")}
                 </button>
               </div>
             </>
           ) : exactHeading ? (
             /* Case D: Selected Heading */
             <>
-              <PropSection title="Text">
+              <PropSection title={t("Text")}>
                 <textarea
                   rows={2}
                   value={exactHeading.text}
@@ -1418,18 +1419,18 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   className="w-full px-2 py-1.5 rounded-md bg-[#F3F3F1] text-[12px] outline-none resize-none"
                 />
               </PropSection>
-              <PropSection title="Typography">
+              <PropSection title={t("Typography")}>
                 <div className="space-y-2">
-                  <PropRow label="Size">
+                  <PropRow label={t("Size")}>
                     <NoteTextStylePicker size={canvasTextSize(exactHeading)} variant="Title" disabled={exactHeading.locked}
                       onSize={(px, size) => onUpdateHeading(exactHeading.id, {
                         kind: 'text', size: size ?? 'md', customSize: size ? undefined : px,
                         bold: exactHeading.bold ?? exactHeading.kind !== 'text',
                       })} />
                   </PropRow>
-                  <PropRow label="Color">
+                  <PropRow label={t("Color")}>
                     <ColorPicker showLabel
-                      label="Text color" category="text" value={exactHeading.color || '#141413'}
+                      label={t("Text color")} category="text" value={exactHeading.color || '#141413'}
                       onChange={(c) => onUpdateHeading(exactHeading.id, { color: c })}
                     />
                   </PropRow>
@@ -1441,7 +1442,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   className="w-full h-7 rounded-lg border border-[#B84A39]/25 text-[#B84A39] hover:bg-[#B84A39]/[0.07] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  删除文字
+                  {t("Delete text")}
                 </button>
               </div>
             </>
@@ -1451,9 +1452,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               {exactLine ? (
                 <LineProperties shape={exactLine} onChange={patch => onUpdateShape(exactLine.id, patch)} />
               ) : (
-                <PropSection title={`Shape (${exactShape.kind === 'ellipse' ? 'Oval' : exactShape.kind})`}>
+                <PropSection title={t("Shape ({0})", shapeName(exactShape.kind))}>
                   <div className="space-y-1.5">
-                    <PropRow label="Width">
+                    <PropRow label={t("Width")}>
                       <CompactNumber
                         value={Math.round(exactShape.width)}
                         suffix="px"
@@ -1461,7 +1462,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         onChange={(v) => onUpdateShape(exactShape.id, { width: Math.max(20, v) })}
                       />
                     </PropRow>
-                    <PropRow label="Height">
+                    <PropRow label={t("Height")}>
                       <CompactNumber
                         value={Math.round(exactShape.height)}
                         suffix="px"
@@ -1469,19 +1470,19 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         onChange={(v) => onUpdateShape(exactShape.id, { height: Math.max(4, v) })}
                       />
                     </PropRow>
-                    <PropRow label="Fill">
+                    <PropRow label={t("Fill")}>
                       <ColorPicker showLabel
                         value={exactShape.fill}
                         onChange={(c) => onUpdateShape(exactShape.id, { fill: c })}
                       />
                     </PropRow>
-                    <PropRow label="Stroke">
+                    <PropRow label={t("Stroke")}>
                       <ColorPicker showLabel
-                        label="Stroke" category="border" value={exactShape.stroke}
+                        label={t("Stroke")} category="border" value={exactShape.stroke}
                         onChange={(c) => onUpdateShape(exactShape.id, { stroke: c })}
                       />
                     </PropRow>
-                    <PropRow label="Border">
+                    <PropRow label={t("Border")}>
                       <BorderStyleToggle
                         value={exactShape.borderStyle || 'solid'}
                         onChange={(bs) =>
@@ -1501,15 +1502,15 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   className="w-full h-7 rounded-lg border border-[#B84A39]/25 text-[#B84A39] hover:bg-[#B84A39]/[0.07] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  删除图形
+                  {t("Delete shape")}
                 </button>
               </div>
             </>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center px-5 py-16 text-[#8C8A82]">
-              <div className="font-medium text-[#5E5D59] mb-1">Nothing selected</div>
+              <div className="font-medium text-[#5E5D59] mb-1">{t("Nothing selected")}</div>
               <p className="text-[11.5px] leading-relaxed">
-                Click any element in the design to edit it here.
+                {t("Click any element in the design to edit it here.")}
               </p>
             </div>
           )}
@@ -1542,7 +1543,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           : 'text-[#73716A]'
                       }`}
                     >
-                      整稿
+                      {t("Full page")}
                     </button>
                   </div>
                 ) : (
@@ -1560,7 +1561,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   ) : (
                     <Copy className="w-3 h-3" />
                   )}
-                  <span>{copiedCode ? '已复制' : '复制'}</span>
+                  <span>{copiedCode ? t("Copied") : t("Copy")}</span>
                 </button>
               </div>
               {codeScope === 'element' && innerElement && onReplaceInnerHtml ? (
@@ -1593,7 +1594,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       onClick={() => onReplaceInnerHtml(elementCodeDraft)}
                       className="w-full h-7 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11.5px] font-medium cursor-pointer"
                     >
-                      应用元素代码修改 (⌘S)
+                      {t("Apply code changes (⌘S)")}
                     </button>
                   </div>}
                 </div>
@@ -1638,8 +1639,8 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             </>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center px-5 text-[#8C8A82]">
-              <div className="font-medium text-[#5E5D59] mb-1">Nothing selected</div>
-              <p className="text-[11.5px]">Click any element in the design to edit its code here.</p>
+              <div className="font-medium text-[#5E5D59] mb-1">{t("Nothing selected")}</div>
+              <p className="text-[11.5px]">{t("Click any element in the design to edit its code here.")}</p>
             </div>
           )}
         </div>
@@ -1657,7 +1658,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-3.5 space-y-4">
                 {(selectedArtboard.tweakControls || []).length === 0 ? (
                   <p className="text-[11.5px] leading-relaxed text-[#8C8A82]">
-                    这个画板还没有可调参数。可以在对话里让 AI 加上，例如「给这个画板加上主题色和间距的 Tweaks」。
+                    {t("No tweaks yet. Ask your assistant to add color and spacing controls to this artboard.")}
                   </p>
                 ) : (
                   groupTweakControls(selectedArtboard.tweakControls || []).map(([section, controls]) => (
@@ -1682,7 +1683,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center px-5 text-[#8C8A82]">
               <p className="text-[11.5px] leading-relaxed">
-                选中一个画板，调节 AI 为它准备的参数。
+                {t("Select an artboard to adjust its controls.")}
               </p>
             </div>
           )}
@@ -1717,7 +1718,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
   const shown = isNumber
     ? `${Number.isFinite(numeric) ? +numeric.toFixed(3) : ''}${control.unit ?? ''}`
     : control.editor === 'boolean'
-      ? value ? '开' : '关'
+      ? value ? t("On") : t("Off")
       : String(value);
   return (
     <div className="group/tweak">
@@ -1727,8 +1728,8 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
           {value !== control.default && (
             <button
               type="button"
-              title={`Reset ${control.label}`}
-              aria-label={`Reset ${control.label}`}
+              title={t("Reset {0}", control.label)}
+              aria-label={t("Reset {0}", control.label)}
               onClick={() => onChange(control.default)}
               className="inline-flex size-5 shrink-0 items-center justify-center rounded text-[#73716A] opacity-0 pointer-events-none group-hover/tweak:opacity-100 group-hover/tweak:pointer-events-auto group-focus-within/tweak:opacity-100 group-focus-within/tweak:pointer-events-auto hover:bg-[#F3F3F1] hover:text-[#141413] active:bg-[#E8E8E6] cursor-pointer"
             >
@@ -1737,7 +1738,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
           )}
         </div>
         {isNumber ? <label className="flex items-center gap-1 rounded-md bg-[#F3F3F1] px-2 h-7">
-          <input type="number" aria-label={`${control.label}数值`} min={min} max={max} step={step} value={Number.isFinite(numeric) ? numeric : min} onChange={(e) => { if (e.target.value === '') return; const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.max(min, Math.min(max, control.editor === 'int' ? Math.round(n) : n))); }} className="w-12 bg-transparent text-right outline-none font-mono-code text-[11px]" />
+          <input type="number" aria-label={t("{0} value", control.label)} min={min} max={max} step={step} value={Number.isFinite(numeric) ? numeric : min} onChange={(e) => { if (e.target.value === '') return; const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.max(min, Math.min(max, control.editor === 'int' ? Math.round(n) : n))); }} className="w-12 bg-transparent text-right outline-none font-mono-code text-[11px]" />
           <span>{control.unit}</span>
         </label> : control.editor !== 'color' && <span className="font-mono-code text-[10.5px] text-[#8C8A82] shrink-0">{shown}</span>}
       </div>
@@ -1843,7 +1844,7 @@ const CompactNumber: React.FC<{
   </div>
 );
 
-function LineChoice<T extends string>({ label, choices, value, onChange }: {
+function LineChoice<T extends 'solid' | 'dashed' | 'dotted' | 'none' | 'open' | 'filled'>({ label, choices, value, onChange }: {
   label: string;
   choices: readonly T[];
   value: T;
@@ -1856,7 +1857,7 @@ function LineChoice<T extends string>({ label, choices, value, onChange }: {
         <input type="radio" name={group} className="sr-only peer" checked={choice === value}
           onChange={() => onChange(choice)} />
         <span className="h-6 grid place-items-center rounded text-[11px] capitalize cursor-pointer hover:bg-white/60 peer-checked:bg-white peer-checked:shadow-2xs peer-focus-visible:outline-2 peer-focus-visible:outline-[#527FB0] peer-disabled:cursor-default">
-          {choice}
+          {t(choice)}
         </span>
       </label>)}
     </div>
@@ -1871,42 +1872,42 @@ function LineProperties({ shape, onChange }: {
   const { start, end } = lineEndpoints(shape);
   const opacity = Math.round((shape.opacity ?? 1) * 100);
   return <fieldset disabled={shape.locked} className="min-w-0 divide-y divide-[#141413]/[0.08] disabled:opacity-60">
-    <PropSection title="Stroke">
+    <PropSection title={t("Stroke")}>
       <div className="space-y-1.5">
-        <PropRow label="Color">
-          <ColorPicker showLabel fullWidth label="Stroke color" category="border" value={shape.stroke}
+        <PropRow label={t("Color")}>
+          <ColorPicker showLabel fullWidth label={t("Stroke color")} category="border" value={shape.stroke}
             disabled={shape.locked} onChange={stroke => onChange({ stroke })} />
         </PropRow>
-        <PropRow label="Thickness">
-          <CompactNumber label="Thickness" value={shape.strokeWidth} min={0} suffix="px"
+        <PropRow label={t("Thickness")}>
+          <CompactNumber label={t("Thickness")} value={shape.strokeWidth} min={0} suffix="px"
             onChange={value => onChange({ strokeWidth: Math.max(0, value) })} />
         </PropRow>
-        <LineChoice label="Line style" choices={['solid', 'dashed', 'dotted'] as const}
+        <LineChoice label={t("Line style")} choices={['solid', 'dashed', 'dotted'] as const}
           value={shape.borderStyle ?? 'solid'} onChange={borderStyle => onChange({ borderStyle })} />
-        <LineChoice label="Start" choices={['none', 'open', 'filled'] as const}
+        <LineChoice label={t("Start")} choices={['none', 'open', 'filled'] as const}
           value={caps.startCap} onChange={startCap => onChange({ startCap })} />
-        <LineChoice label="End" choices={['none', 'open', 'filled'] as const}
+        <LineChoice label={t("End")} choices={['none', 'open', 'filled'] as const}
           value={caps.endCap} onChange={endCap => onChange({ endCap })} />
       </div>
     </PropSection>
-    <PropSection title="Size">
+    <PropSection title={t("Size")}>
       <div className="space-y-1.5">
-        <PropRow label="Position"><span className="w-full h-7 px-2 flex items-center rounded-md bg-[#F3F3F1] text-[11px] text-[#73716A]">Absolute</span></PropRow>
-        <PropRow label="Offset">
+        <PropRow label={t("Position")}><span className="w-full h-7 px-2 flex items-center rounded-md bg-[#F3F3F1] text-[11px] text-[#73716A]">{t("Absolute")}</span></PropRow>
+        <PropRow label={t("Offset")}>
           <div className="grid grid-cols-2 gap-1.5 w-full">
             {(['x', 'y'] as const).map(axis => {
               const offset = Math.min(start[axis], end[axis]);
-              return <CompactNumber key={axis} label={'Offset ' + axis.toUpperCase()} prefix={axis.toUpperCase()}
+              return <CompactNumber key={axis} label={t("Offset ") + axis.toUpperCase()} prefix={axis.toUpperCase()}
                 value={Math.round(offset)} onChange={v => onChange({ [axis]: shape[axis] + v - offset })} />;
             })}
           </div>
         </PropRow>
       </div>
     </PropSection>
-    <PropSection title="Appearance">
-      <PropRow label="Opacity"><div className="flex items-center gap-2 w-full">
+    <PropSection title={t("Appearance")}>
+      <PropRow label={t("Opacity")}><div className="flex items-center gap-2 w-full">
         <span className="text-[11px] tabular-nums">{opacity}%</span>
-        <input type="range" aria-label="Opacity" min={0} max={100} value={opacity}
+        <input type="range" aria-label={t("Opacity")} min={0} max={100} value={opacity}
           onChange={e => onChange({ opacity: Number(e.target.value) / 100 })} className="studio-slider flex-1 min-w-0" />
       </div></PropRow>
     </PropSection>
@@ -1921,10 +1922,10 @@ const BorderStyleToggle: React.FC<{
   <div className="grid grid-cols-4 bg-[#F3F3F1] p-0.5 rounded-md h-7 w-full">
     {(
       [
-        { id: 'none', title: '无边框' },
-        { id: 'solid', title: '实线' },
-        { id: 'dashed', title: '虚线' },
-        { id: 'dotted', title: '点线' },
+        { id: 'none', title: t("No border") },
+        { id: 'solid', title: t("Solid") },
+        { id: 'dashed', title: t("Dashed") },
+        { id: 'dotted', title: t("Dotted") },
       ] as const
     ).map((opt) => (
       <button

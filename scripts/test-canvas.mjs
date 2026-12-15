@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { coverage, chromeExecutable, openChromePage } from './fixtures/chrome-page.mjs';
 import { canvasDriver } from './fixtures/canvas-driver.mjs';
+import { testLanguage } from './fixtures/language.mjs';
 import { testNavigation } from './fixtures/canvas-navigation.mjs';
 import { testBoards, testInspector } from './fixtures/canvas-boards.mjs';
 import { testElements } from './fixtures/canvas-elements.mjs';
@@ -72,7 +73,7 @@ try {
   const ui = canvasDriver(browser);
   const context = { open, tool, data, size, ui };
   const suites = {
-    navigation: testNavigation, boards: testBoards, inspector: testInspector, elements: testElements,
+    language: testLanguage, navigation: testNavigation, boards: testBoards, inspector: testInspector, elements: testElements,
     tools: testTools, comments: testComments, entry: testEntry, join: testJoin,
   };
   const requested = process.argv.slice(2);

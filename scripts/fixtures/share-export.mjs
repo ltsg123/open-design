@@ -36,12 +36,12 @@ export async function testShareExport(browser, url, folder, title, source, dest)
     }
     throw Error('Browser did not download ' + name);
   }
-  const share = page('button[title="分享与导出"]');
-  const dialog = '[role="dialog"][aria-label="分享与导出"]';
+  const share = page('button[title="Share and export"]');
+  const dialog = '[role="dialog"][aria-label="Share and export"]';
   const choice = label => find(dialog + ' button', label);
   const exportTab = async label => {
     await click(share);
-    await click(choice('导出'));
+    await click(choice('Export'));
     await click(choice(label));
   };
   await waitFor(`Boolean(${share}) && document.querySelectorAll('iframe[title="Artboard"]').length === 2 && document.body.innerText.includes(${JSON.stringify(title)})`);
@@ -49,11 +49,11 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await evaluate(`window.showSaveFilePicker = undefined;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.previewLink = text; } } });`);
   await click(share);
-  await waitFor('document.querySelector(\'[role="tab"][aria-selected="true"]\')?.textContent === "共享"');
-  const publish = choice('发布并复制公开链接');
-  const address = page('input[aria-label="发布地址"]');
-  const token = page('input[aria-label="发布令牌"]');
-  const close = page('button[aria-label="关闭分享"]');
+  await waitFor('document.querySelector(\'[role="tab"][aria-selected="true"]\')?.textContent === "Publish"');
+  const publish = choice('Publish and copy public link');
+  const address = page('input[aria-label="Publishing endpoint"]');
+  const token = page('input[aria-label="Publishing token"]');
+  const close = page('button[aria-label="Close sharing"]');
   assert.equal(await evaluate(`${address}.value`), '');
   assert.ok(await evaluate(`(${publish}).disabled`));
   for (const value of ['http://example.com/share', 'https://localhost/', 'https://user:password@example.com/', endpoint + '?key=test']) {
@@ -65,13 +65,13 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await click(share);
   assert.equal(await evaluate(`${address}.value`), '');
   await fill(browser, address, endpoint);
-  await click(choice('保存地址'));
+  await click(choice('Save endpoint'));
   await click(close);
   await click(share);
   assert.equal(await evaluate(`${address}.value`), endpoint);
   await evaluate(`window.origStorageWrite=Storage.prototype.setItem; Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}`);
   await fill(browser, address, endpoint + '/temporary');
-  await click(choice('保存地址'));
+  await click(choice('Save endpoint'));
   await evaluate('Storage.prototype.setItem=window.origStorageWrite');
   await click(close);
   await click(share);
@@ -81,7 +81,7 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await fill(browser, address, endpoint);
   assert.equal(await evaluate(`${token}.value`), '');
   await fill(browser, token, 'fixture-credential');
-  await click(choice('清除地址'));
+  await click(choice('Clear endpoint'));
   assert.equal(await evaluate(`${token}.value`), '');
   await click(close);
   await click(share);
@@ -94,13 +94,13 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   assert.equal(preview, expectedLink);
   assert.equal(await evaluate(`${token}.value`), '');
   assert.ok(await evaluate(`!JSON.stringify(localStorage).includes("fixture-credential")`));
-  await click(choice('导出'));
-  await click(choice('HTML独立网页'));
+  await click(choice('Export'));
+  await click(choice('HTMLStandalone page'));
   const markup = (await file(title + '.html')).toString();
   assert.ok(!markup.includes(endpoint) && !markup.includes('fixture-credential'));
   assert.ok(markup.includes('sandbox="allow-scripts"') && !markup.includes('__DC_BRIDGE__') && !markup.includes(new URL(url).searchParams.get('t')));
 
-  await exportTab('PNG图片');
+  await exportTab('PNGImage');
   const picker = '[data-export-picker]';
   const checkbox = b => page(picker + ' button[role="checkbox"][aria-label="' + b + '"]');
   const currently = await evaluate(`Array.from(document.querySelectorAll('${picker} [role="checkbox"][aria-checked="true"]')).map(e=>e.ariaLabel)`);
@@ -111,20 +111,20 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   const png = await file(dest + '.png');
   assert.equal(png.readUInt32BE(16), 360);
 
-  await exportTab('PNG图片');
+  await exportTab('PNGImage');
   if (!await evaluate(`(${find(picker + ' button', 'Select all')})?.disabled`)) await click(find(picker + ' button', 'Select all'));
   await click(find(picker + ' button', 'Export 2 of 2 as PNG'));
   const archive = unzipSync(await file(title + '.zip'));
   assert.deepEqual(Object.keys(archive), ['01-source.png', '02-destination.png']);
   assert.equal(Buffer.from(archive['02-destination.png']).readUInt32BE(16), 720);
 
-  await exportTab('PDF适合打印和分享的文档');
+  await exportTab('PDFDocument for printing and sharing');
   if (!await evaluate(`(${find(picker + ' button', 'Select all')})?.disabled`)) await click(find(picker + ' button', 'Select all'));
   await click(find(picker + ' button', 'Export 2 as PDF'));
   assert.equal((await PDFDocument.load(await file(title + '.pdf'))).getPageCount(), 2);
 
-  await click(page('button[title="导出画板 · ' + source + '"]'));
-  const boardMenu = '[role="menu"][aria-label="导出画板"]';
+  await click(page('button[title="Export artboard · ' + source + '"]'));
+  const boardMenu = '[role="menu"][aria-label="Export artboard"]';
   await waitFor(`document.querySelectorAll('${boardMenu} button').length === 4`);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${boardMenu} button > span:first-child'), e => e.firstChild.textContent)`), ['PNG 1×', 'PNG 2×', 'PDF', 'HTML']);
   await click(find(boardMenu + ' button', 'HTMLWeb page with its images and code (.zip)'));
@@ -134,8 +134,8 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   const projectFolder = path.join(folder, 'project');
   await fs.mkdir(projectFolder);
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: projectFolder });
-  await exportTab('更多格式和应用');
-  await click(choice('ZIP 压缩包整个项目的源文件和资源'));
+  await exportTab('More formats and apps');
+  await click(choice('ZIP archiveProject source files and assets'));
   const projectFiles = unzipSync(await file(path.join('project', title + '.zip')));
   assert.equal(JSON.parse(new TextDecoder().decode(projectFiles['project.json'])).canvasTitle, title);
 
@@ -157,14 +157,14 @@ export async function testHostedExports(browser, callTool, projectId, folder) {
     await browser.evaluate(`(${expression}).click()`);
   };
   async function formats(label) {
-    await click(`${doc}.querySelector('button[title="分享与导出"]')`);
-    await click(byText('导出', '[role=tab]'));
+    await click(`${doc}.querySelector('button[title="Share and export"]')`);
+    await click(byText('Export', '[role=tab]'));
     await click(byText(label, '[role=dialog] button'));
   }
   async function saved(name) {
     const file = path.join(folder, name);
-    await browser.waitFor(`${doc}.body.innerText.includes(${JSON.stringify('已保存到 ' + file)})`);
-    assert.ok(await browser.evaluate(`Boolean(${byText('显示文件')})`));
+    await browser.waitFor(`${doc}.body.innerText.includes(${JSON.stringify('Saved to ' + file)})`);
+    assert.ok(await browser.evaluate(`Boolean(${byText('Show file')})`));
     return fs.readFile(file);
   }
   async function chooseTwo() {
@@ -179,29 +179,29 @@ export async function testHostedExports(browser, callTool, projectId, folder) {
     await browser.evaluate(`window.fixture.open(${JSON.stringify(projectId)})`);
     await browser.waitFor(`${doc}?.body?.innerText.includes('Share fixture') && ${doc}.querySelectorAll('iframe[title="Artboard"]').length === 3`);
     await browser.evaluate("Object.defineProperty(document.querySelector('iframe').contentWindow.navigator, 'clipboard', { configurable: true, value: undefined })");
-    await click(`${doc}.querySelector('button[title="分享与导出"]')`);
-    const address = `${doc}.querySelector('input[aria-label="发布地址"]')`;
+    await click(`${doc}.querySelector('button[title="Share and export"]')`);
+    const address = `${doc}.querySelector('input[aria-label="Publishing endpoint"]')`;
     assert.equal(await browser.evaluate(`${address}.value`), '');
     await fill(browser, address, endpoint);
-    await click(byText('发布并复制公开链接', '[role=dialog] button'));
-    const shareUrl = await browser.waitFor(`${doc}.querySelector('input[aria-label="公开链接"]')?.value`);
+    await click(byText('Publish and copy public link', '[role=dialog] button'));
+    const shareUrl = await browser.waitFor(`${doc}.querySelector('input[aria-label="Public link"]')?.value`);
     assert.equal(shareUrl, expectedLink);
-    await click(`${doc}.querySelector('button[aria-label="关闭分享"]')`);
-    await formats('HTML独立网页');
+    await click(`${doc}.querySelector('button[aria-label="Close sharing"]')`);
+    await formats('HTMLStandalone page');
     assert.match((await saved('Share fixture.html')).toString(), /sandbox="allow-scripts"/);
-    await formats('PDF适合打印和分享的文档');
+    await formats('PDFDocument for printing and sharing');
     await chooseTwo();
     await click(byText('Export 2 as PDF'));
     assert.equal((await PDFDocument.load(await saved('Share fixture.pdf'))).getPageCount(), 2);
-    await formats('PNG图片');
+    await formats('PNGImage');
     await chooseTwo();
     await click(byText('1×', '[data-export-picker] button'));
     await click(byText('Export 2 of 3 as PNG'));
     const pngs = unzipSync(await saved('Share fixture.zip'));
     assert.deepEqual(Object.keys(pngs), ['01-source.png', '02-destination.png']);
     assert.equal(Buffer.from(pngs['01-source.png']).readUInt32BE(16), 360);
-    await formats('更多格式和应用');
-    await click(byText('ZIP 压缩包整个项目的源文件和资源', '[role=dialog] button'));
+    await formats('More formats and apps');
+    await click(byText('ZIP archiveProject source files and assets', '[role=dialog] button'));
     const project = unzipSync(await saved('Share fixture (1).zip'));
     assert.equal(JSON.parse(new TextDecoder().decode(project['project.json'])).id, projectId);
   }, (name, args) => callTool(name, { ...args, projectId: args.projectId || projectId }));
@@ -224,8 +224,8 @@ export async function testCodexPanelExports(browser, url, folder) {
     await browser.evaluate(`(${expr}).click()`);
   };
   async function saveOne(menu, board, command, filename) {
-    await click(`document.querySelector('button[title="分享与导出"]')`);
-    await click(button('导出'));
+    await click(`document.querySelector('button[title="Share and export"]')`);
+    await click(button('Export'));
     await click(button(menu));
     await browser.waitFor(`document.querySelectorAll('[data-export-picker] [role=checkbox]').length === 3`);
     await browser.evaluate(`for (const box of document.querySelectorAll('[data-export-picker] [role=checkbox]')) {
@@ -233,12 +233,12 @@ export async function testCodexPanelExports(browser, url, folder) {
     }`);
     await click(button(command));
     const fullPath = path.join(folder, filename);
-    await browser.waitFor(`document.body.innerText.includes(${JSON.stringify('已保存到 ' + fullPath)})`);
-    assert.ok(await browser.evaluate(`Boolean(${button('显示文件')})`));
+    await browser.waitFor(`document.body.innerText.includes(${JSON.stringify('Saved to ' + fullPath)})`);
+    assert.ok(await browser.evaluate(`Boolean(${button('Show file')})`));
     return fs.readFile(fullPath);
   }
-  assert.equal((await saveOne('PNG图片', 'Destination', 'Export 1 of 3 as PNG', 'Destination.png')).readUInt32BE(16), 720);
-  const pdf = await saveOne('PDF适合打印和分享的文档', 'Source', 'Export 1 as PDF', 'Source.pdf');
+  assert.equal((await saveOne('PNGImage', 'Destination', 'Export 1 of 3 as PNG', 'Destination.png')).readUInt32BE(16), 720);
+  const pdf = await saveOne('PDFDocument for printing and sharing', 'Source', 'Export 1 as PDF', 'Source.pdf');
   assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
   console.log('PASS Codex browser panel: real selected PNG and PDF saved via MCP, verified after a URL change');
 }

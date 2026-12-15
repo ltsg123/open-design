@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronDown, Download, X } from 'lucide-react';
 import { feedbackUrl } from '../utils/feedback';
@@ -32,9 +33,9 @@ export function FeedbackDialog({ open, onClose, openInHost, saveMarkdown }: Prop
     setSaving(true);
     try {
       if (await saveMarkdown(details)) {
-        setStatus('已导出，请把 Markdown 文件发给插件分享人。');
+        setStatus(t("Exported. You can share the Markdown file with the plugin maintainer."));
       } else {
-        setStatus('文件尚未保存，可重试或复制反馈文字。');
+        setStatus(t("File not saved. Try again or copy your feedback."));
       }
     } finally {
       setSaving(false);
@@ -46,36 +47,36 @@ export function FeedbackDialog({ open, onClose, openInHost, saveMarkdown }: Prop
       onKeyDown={event => event.stopPropagation()} onPaste={event => event.stopPropagation()}
       className="m-auto w-[min(380px,calc(100%-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-2xl border border-[#141413]/10 bg-white p-5 text-[#141413] shadow-2xl backdrop:bg-black/20">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="feedback-title" className="text-base font-semibold">反馈问题</h2>
-        <button type="button" aria-label="关闭反馈" onClick={onClose} className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-[#5E5D59] hover:bg-[#F3F2EC]"><X size={16} /></button>
+        <h2 id="feedback-title" className="text-base font-semibold">{t("Send feedback")}</h2>
+        <button type="button" aria-label={t("Close feedback")} onClick={onClose} className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-[#5E5D59] hover:bg-[#F3F2EC]"><X size={16} /></button>
       </div>
       <p className="mt-1 text-xs text-[#5E5D59]">Open Design v{RELEASE_VERSION}</p>
-      <p className="mt-2 text-[13px] leading-relaxed text-[#5E5D59]">GitHub Issue 会公开显示。请勿提交私人画稿、密钥或客户资料，也可以只保存离线反馈。</p>
+      <p className="mt-2 text-[13px] leading-relaxed text-[#5E5D59]">{t("GitHub issues are public. Keep private designs, secrets and customer data out of your report. You can also save feedback offline.")}</p>
       <a href={feedbackUrl.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={openForm}
         className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[#141413] px-3.5 text-[13px] font-medium text-white hover:bg-[#30302D] active:bg-black">
-        在 GitHub 反馈 <ArrowUpRight size={15} />
+        {t("Open a GitHub issue")} <ArrowUpRight size={15} />
       </a>
       {showAddress && <label className="mt-3 block text-xs text-[#5E5D59]">
-        复制地址，在浏览器打开 GitHub Issues
+        {t("Copy the URL to open GitHub Issues in your browser")}
         <input readOnly value={feedbackUrl.href} onFocus={event => event.target.select()}
           className="mt-1 w-full rounded-md border px-2 py-1.5 text-[#141413]" />
       </label>}
       <div className="mt-5 border-t border-[#141413]/10 pt-3">
         <button type="button" aria-expanded={offline} aria-controls="offline-feedback" onClick={() => setOffline(!offline)}
           className="flex w-full cursor-pointer items-center justify-between py-1 text-[13px] font-medium text-[#5E5D59] hover:text-[#141413]">
-          离线反馈 <ChevronDown size={15} className={offline ? 'rotate-180' : ''} />
+          {t("Offline feedback")} <ChevronDown size={15} className={offline ? 'rotate-180' : ''} />
         </button>
         {offline && <div id="offline-feedback" className="pt-2">
-          <label className="block text-[12px] text-[#5E5D59]">问题或建议
-            <textarea value={details} maxLength={8192} rows={4} placeholder="你做了什么？看到了什么？希望怎样改进？"
+          <label className="block text-[12px] text-[#5E5D59]">{t("Issue or suggestion")}
+            <textarea value={details} maxLength={8192} rows={4} placeholder={t("What did you do, what happened, and what did you expect?")}
               onChange={event => { setDetails(event.target.value); setStatus(''); }}
               className="mt-1.5 block w-full resize-y rounded-lg border border-[#141413]/20 p-2.5 text-[13px] leading-relaxed text-[#141413] focus:outline-[#527FB0]" />
           </label>
           <button type="button" disabled={saving || !details.trim()} onClick={save}
             className="mt-3 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium enabled:hover:bg-[#F3F2EC] disabled:cursor-default disabled:opacity-45">
-            <Download size={14} /> 保存 Markdown
+            <Download size={14} /> {t("Save Markdown")}
           </button>
-          <p role="status" className="mt-2 text-[12px] leading-relaxed text-[#5E5D59]">{status || '保存文件后，可发给插件分享人。'}</p>
+          <p role="status" className="mt-2 text-[12px] leading-relaxed text-[#5E5D59]">{status || t("You can send the saved file to the plugin maintainer.")}</p>
         </div>}
       </div>
     </dialog>

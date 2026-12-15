@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { ArtboardLineHandles } from './ArtboardLineHandles';
 import type { ExternalClipboardData } from '../utils/importClipboard';
 import type { ArtboardTheme } from '../types/design';
@@ -621,7 +622,7 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
     >
       <iframe
         ref={iframeRef}
-        title="Artboard"
+        title={t("Artboard")}
         sandbox={FRAME_SANDBOX}
         className="block w-full h-full border-0"
         style={{ pointerEvents: mode === 'thumbnail' || !interactive ? 'none' : 'auto' }}

@@ -16,7 +16,7 @@
   }
   window.labContext=()=>({
     actions:actions.slice(),page,selection,project,
-    zoom:document.querySelector('button[aria-label^="Zoom,"]')?.textContent || '',
+    zoom:document.querySelector('button[data-action="zoom"]')?.textContent || '',
     viewport:innerWidth+' × '+innerHeight+' px',
   });
   addEventListener('error',e=>log('页面异常 · '+e.message));
@@ -24,7 +24,7 @@
   addEventListener('click',e=>{
     const b=e.target.closest?.('button, [role="menuitem"], [role="tab"]');
     if (!b) return;
-    if(b.title==='反馈问题' || b.textContent.trim()==='反馈问题') {
+    if(b.dataset.action==='feedback') {
       e.preventDefault(); e.stopImmediatePropagation(); send('feedback'); return;
     }
     const label=b.title || b.ariaLabel || (b.closest('[role=menu]') ? b.textContent.trim() : '');

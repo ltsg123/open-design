@@ -38,10 +38,11 @@ async function extractZip() {
   const files = unzipSync(bytes);
   const publicKey = files['update-public.pem'];
   assert.deepEqual(Object.keys(files).sort(), [
-    'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'install-codex.mjs', 'launcher.mjs',
+    'INSTALL.txt', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'install-codex.mjs', 'launcher.mjs',
     'plugin/assets/mcp-app.html', 'plugin/bin/design-canvas-mcp.mjs', 'version.txt', '安装说明.txt',
     ...(publicKey ? ['update-public.pem'] : []),
   ].sort());
+  assert.match(Buffer.from(files['INSTALL.txt']).toString(), /node install-codex\.mjs/);
   assert.equal(Buffer.from(files['version.txt']).toString().trim(), version);
   if (publicKey) {
     const manifest = await fs.readFile(path.join(out, 'update.json'));

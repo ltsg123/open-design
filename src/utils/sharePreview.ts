@@ -1,3 +1,4 @@
+import { getLanguage, t } from '../i18n';
 import type { DesignProject } from '../types/design';
 import { getProjectPages } from './pageHelpers';
 
@@ -19,7 +20,7 @@ export function buildSharePreview(project: DesignProject): string {
   const title = escapeHtml(project.canvasTitle || project.title);
   const initial = Math.max(0, boards.findIndex(board => board.page === project.activePageId));
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="${getLanguage()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>${title}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#ececea;color:#191918;font:14px system-ui,sans-serif}
@@ -27,8 +28,8 @@ header{height:52px;display:flex;align-items:center;gap:16px;padding:0 18px;backg
 h1{margin:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}select{margin-left:auto;max-width:52%;font:inherit;border:1px solid #ddd;border-radius:7px;background:white;padding:5px}
 main{height:calc(100dvh - 52px);overflow:auto;padding:16px}article{margin:0 auto;background:white;overflow:hidden;box-shadow:0 1px 8px #0001}
 iframe{display:block;transform-origin:top left;border:0;background:white}
-</style></head><body><header><h1>${title}</h1><select aria-label="画板">${options}</select></header>
-<main><article><iframe title="画板预览" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></article></main>
+</style></head><body><header><h1>${title}</h1><select aria-label="${t('Artboard')}">${options}</select></header>
+<main><article><iframe title="${t('Artboard preview')}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></article></main>
 <script type="application/json" id="artboards">${JSON.stringify(boards).replace(/</g, '\\u003c')}</script>
 <script>
 const boards=JSON.parse(document.getElementById('artboards').textContent);

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useLayoutEffect, useRef } from 'react';
 import type { StickyListStyle } from '../types/design';
 
@@ -57,7 +58,7 @@ export function StickyTextField({ field, lines, listStyle = 'none', editing, cla
   }, [Tag, editing]);
 
   return <Tag ref={(node: HTMLElement | null) => { ref.current = node; }} data-sticky-field={field}
-    role={editing ? 'textbox' : undefined} aria-label={editing ? (field === 'title' ? 'Edit note title' : 'Edit note text') : undefined}
+    role={editing ? 'textbox' : undefined} aria-label={editing ? (field === 'title' ? t("Edit note title") : t("Edit note text")) : undefined}
     aria-multiline={editing || undefined} contentEditable={editing} suppressContentEditableWarning
     className={`m-0 outline-none whitespace-pre-wrap break-words ${editing ? 'select-text cursor-text' : ''} ${className}`} style={style}
     onBlur={() => { if (editing) onFinish(); }}

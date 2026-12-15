@@ -188,6 +188,14 @@ try {
       await testHostedElementDrag(browser, tool, blank);
       await testReleaseNoticeBrowser(browser, url.href);
       await testFeedback(browser, url.href, tmpRoot, exportDir);
+      // The host and Node can have different locales. Check both within one process.
+      for (const [language, heading] of [['zh-CN', '使用反馈'], ['en', 'feedback']]) {
+        const details = '中文 text {0}';
+        const report = await tool('app_save_feedback', { details, language });
+        const body = fs.readFileSync(report.structuredContent.filePath, 'utf8');
+        assert(body.startsWith('# Open Design ' + heading + '\n') && body.endsWith(details + '\n'), 'Feedback locale or content mismatch');
+      }
+      console.log('PASS per-request feedback language and verbatim user content');
       await testCanvasText(browser, url.href);
       const board = await tool('create_artboards', { projectId: textProjectId, artboards: [{
         title: 'Text artboard', width: 600, height: 360, fileName: 'text.html', kind: 'fixed',

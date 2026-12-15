@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useRef, useState, type MouseEvent } from 'react';
 import { Download, X } from 'lucide-react';
 import { RELEASE_HOME } from '../utils/releaseInfo';
@@ -28,7 +29,7 @@ export function UpdateNotice({ version, prepared, managedByCodex, install, openI
       await install(version);
       setStatus('ready');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '下载失败，请重试。');
+      setError(err instanceof Error ? err.message : t("Download failed. Try again."));
       setStatus('failed');
       dialog.current?.showModal();
     }
@@ -42,33 +43,33 @@ export function UpdateNotice({ version, prepared, managedByCodex, install, openI
 
   return <>
     {managedByCodex ? <button type="button" className={buttonStyle} onClick={() => dialog.current?.showModal()}>
-      <Download size={13} aria-hidden="true" />有新版 {version}
+      <Download size={13} aria-hidden="true" />{t("New version")} {version}
     </button> : install ? <button type="button" className={buttonStyle} onClick={prepare}
       disabled={status === 'installing' || ready} aria-live="polite"
-      title={ready ? '重新启动 Codex 后使用新版画布' : '更新到 Open Design ' + version}>
+      title={ready ? t("Restart Codex to use the new canvas") : t("Update to Open Design ") + version}>
       <Download size={13} aria-hidden="true" />
-      {ready ? '重启 Codex 生效' : status === 'installing' ? '正在更新…' : '立即更新'}
+      {ready ? t("Restart Codex") : status === 'installing' ? t("Updating…") : t("Update now")}
     </button> : <a href={RELEASE_HOME} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-      aria-label={`查看更新，Open Design ${version}`} title={`Open Design ${version} 已发布`}
+      aria-label={t("View update for Open Design {0}", version)} title={t("Open Design {0} is available", version)}
       onClick={openDownload}
       className={buttonStyle}>
-      <Download size={13} aria-hidden="true" /> 查看更新<span className="hidden sm:inline">{version}</span>
+      <Download size={13} aria-hidden="true" /> {t("View update")}<span className="hidden sm:inline">{version}</span>
     </a>}
     <dialog ref={dialog} aria-labelledby="update-download-title"
       onKeyDown={event => event.stopPropagation()}
       className="m-auto w-[min(380px,calc(100%-24px))] rounded-2xl border border-[#141413]/10 bg-white p-5 text-[#141413] shadow-2xl backdrop:bg-black/20">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="update-download-title" className="text-base font-semibold">更新到 {version}</h2>
-        <button type="button" aria-label="关闭更新提示" onClick={() => dialog.current?.close()}
+        <h2 id="update-download-title" className="text-base font-semibold">{t("Update to")} {version}</h2>
+        <button type="button" aria-label={t("Close update")} onClick={() => dialog.current?.close()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-[#5E5D59] hover:bg-[#F3F2EC]"><X size={16} /></button>
       </div>
-      {managedByCodex ? <p className="mt-3 text-sm">在 Codex 对话里发送「更新 Open Design 插件市场」。</p> : install ? <>
+      {managedByCodex ? <p className="mt-3 text-sm">{t("In Codex, ask “Update the Open Design plugin marketplace.”")}</p> : install ? <>
         <p role="alert" className="mt-3 text-sm">{error}</p>
         <button type="button" className={buttonStyle + ' mt-4'} onClick={() => {
           dialog.current?.close();
           void prepare();
-        }}>重试更新</button>
-      </> : <label className="mt-3 block text-[13px] text-[#5E5D59]">复制下载地址，在浏览器中打开
+        }}>{t("Retry update")}</button>
+      </> : <label className="mt-3 block text-[13px] text-[#5E5D59]">{t("Copy the download URL and open it in your browser")}
         <input readOnly value={RELEASE_HOME} onFocus={event => event.target.select()}
           className="mt-2 w-full select-text rounded-lg border border-[#141413]/20 px-2 py-1.5 text-[#141413]" />
       </label>}

@@ -81,10 +81,10 @@ async function firstGesture(ui, project, id) {
   await waitFor(moved(42, 34));
   await waitFor(`!!${layer}.querySelector('[data-resize-handle]')`);
   const before = await rect(surface);
-  await click(title('抓手平移'));
+  await click(title('Pan'));
   await drag(await point(surface), -53, -26, 'left', .6);
   await waitFor(`Math.abs(${surface}.getBoundingClientRect().left - ${before.x - 53}) < 1`);
-  await click(title('选择 / 编辑'));
+  await click(title('Select or edit'));
   for (const mode of ['middle', 'space']) {
     const p = await point(surface);
     if (mode === 'space') await send('Input.dispatchKeyEvent', {type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32});
@@ -115,7 +115,7 @@ export async function testEntry({ open, tool, ui, size }) {
   const paper = ui.frame(first.id);
   await ui.frameBounds(paper);
   await ui.press(await ui.point(paper, .33, .13));
-  await ui.waitFor(`!!document.querySelector('[aria-label="选择操作"]') && !${layer}.querySelector('[data-resize-handle]')`);
+  await ui.waitFor(`!!document.querySelector('[aria-label="Selection actions"]') && !${layer}.querySelector('[data-resize-handle]')`);
   const startRect = await ui.frameBounds(paper);
   const left = `parseFloat(${layer}.style.left)`;
   const originalLeft = await ui.evaluate(left);
@@ -188,12 +188,12 @@ export async function testEntry({ open, tool, ui, size }) {
       await ui.send('Page.navigate', { url: url + '/?live' });
       await ui.waitFor('window.fixture?.ready');
       await ui.evaluate(`window.fixture.open('${project.projectId}', ${join ? 120000 : 0})`);
-      if (join) await embedded.click(embedded.button('在侧栏打开画布'));
+      if (join) await embedded.click(embedded.button('Open canvas in side panel'));
       await ui.waitFor(`!!${embedded.q('.canvas-viewport')}`);
       const [ab] = existing || await project.add('Live panel');
       await firstGesture(embedded, project, ab.id);
-      await embedded.click(embedded.title('退出全屏'));
-      await embedded.click(embedded.button('在侧栏打开画布'));
+      await embedded.click(embedded.title('Exit full screen'));
+      await embedded.click(embedded.button('Open canvas in side panel'));
       await ui.waitFor(`!!${embedded.frame(ab.id)}`);
       assert.deepEqual(await ui.evaluate('window.fixture.requests'), ['fullscreen','inline','fullscreen']);
       console.log('PASS narrow embedded host: ' + (join ? 'historical rejoin' : 'first live creation') + ', dragging, panel collapse and return');

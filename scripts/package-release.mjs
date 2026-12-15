@@ -35,6 +35,15 @@ portable['version.txt'] = entry(version + '\n');
 if (signingKey) {
   portable['update-public.pem'] = entry(createPublicKey(signingKey).export({ type: 'spki', format: 'pem' }));
 }
+portable['INSTALL.txt'] = entry([
+  'Open Design ' + version, '',
+  'Install Node.js 20 or later. Open a terminal in this extracted folder and run',
+  'node install-codex.mjs', '',
+  'Restart Codex, start a new chat and ask “Open the Open Design canvas.”',
+  'Select the project name at the top left to change the interface language.',
+  'Keep ~/.design-canvas when updating to preserve your projects.',
+  'Updates and checksums are available at https://github.com/ltsg123/open-design/releases/latest',
+].join('\n'));
 portable['安装说明.txt'] = entry([
   'Open Design ' + version, '',
   '下载和更新请访问 https://github.com/ltsg123/open-design/releases/latest',

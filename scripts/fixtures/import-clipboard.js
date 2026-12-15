@@ -76,6 +76,6 @@ export function verifyClipboardImports() {
     check(sample.textContent.includes('Member') && sample.querySelector('input[placeholder="Message"]') &&
       sample.querySelectorAll('input:disabled,select:disabled,textarea:disabled').length===3,'inert controls and static template content');
   } finally { preview.remove(); }
-  check(['模板','控件','脚本'].every(word=>imported.importNotice?.includes(word)), 'explain the unsupported runtime');
-  check(native.importNotice?.includes('跳过 1 张'),'explain omitted boards');
+  check(['templates','controls','Scripts'].every(word=>imported.importNotice?.includes(word)), 'explain the unsupported runtime');
+  check(native.importNotice?.includes('Skipped 1 artboard'),'explain omitted boards');
 }

@@ -9,7 +9,7 @@ export async function testBoards({ ui, open }) {
   await send('Page.navigate', { url: project.url });
   await waitFor(`!!${frame(b.id)}`);
   await ui.frameBounds(frame(b.id));
-  const header = id => q(`[data-canvas-object="${id}"] button[title="双击重命名画板"]`);
+  const header = id => q(`[data-canvas-object="${id}"] button[title="Double-click to rename artboard"]`);
   const run = async (name, id = a.id) => {
     await press(id ? await point(header(id)) : { x: 45, y: 410 }, 'right');
     await menu(name);
@@ -27,7 +27,7 @@ export async function testBoards({ ui, open }) {
   await waitFor("window['text/plain']?.includes('<svg')");
   await run('Copy as PNG');
   const png = await waitFor(`window['image/png'] > 100 ? {size:window['image/png']} :
-    (window.errors.length || document.querySelector('[role=status]')?.textContent?.match(/失败|错误|无法|超时/))
+    (window.errors.length || document.querySelector('[role=status]')?.textContent?.match(/failed|error|cannot|timed out/i))
       ? {errors:window.errors, toast:document.querySelector('[role=status]')?.textContent} : null`, 30000);
   assert.ok(png.size > 100, 'Board PNG: ' + JSON.stringify(png));
   await run('Copy');
@@ -40,7 +40,7 @@ export async function testBoards({ ui, open }) {
   await run('Set as thumbnail', b.id);
   await saved(project.read, p => p.pages[0].thumbnailArtboardId === b.id);
   await click(q('header button'));
-  await waitFor(`!!${q('[aria-label="项目缩略图 · Beta"]')}`);
+  await waitFor(`!!${q('[aria-label="Project thumbnail · Beta"]')}`);
   await click(q('header button'));
   await run('Rename');
   await replace(q('.canvas-viewport input'),'Renamed');
@@ -56,38 +56,38 @@ export async function testBoards({ ui, open }) {
   await click(button('EDIT'));
   await run('Play full screen', b.id);
   await waitFor(`!${q('.canvas-viewport')} && ${q('iframe')}.srcdoc.includes('Beta')`);
-  await click(title('多画板白板'));
+  await click(title('View all artboards'));
   await ui.drag({x:60,y:530},90,20,'middle');
   await run('Fit artboards', null);
   await waitFor(`${frame(a.id)}.getBoundingClientRect().x === ${before.x}`);
   console.log('PASS page and artboard right-click: links, PNG/SVG/HTML, paste, thumbnail, rename, locks, play and fit');
 
-  const share = () => click(title('分享与导出'));
-  const dialog = '[role=dialog][aria-label="分享与导出"]';
+  const share = () => click(title('Share and export'));
+  const dialog = '[role=dialog][aria-label="Share and export"]';
   await share();
   await waitFor(`!!${q(dialog)}`);
   await ui.press({x:12,y:620});
   await waitFor(`!${q(dialog)}`);
   const choice = name => click(`${all(dialog + ' button')}.find(b=>b.textContent.startsWith('${name}'))`);
   await share();
-  await choice('导出');
-  await choice('更多格式');
-  await choice('返回');
+  await choice('Export');
+  await choice('More formats');
+  await choice('Back');
   await choice('PNG');
   await click(button('Cancel'));
   await waitFor(`!${q('[data-export-picker]')}`);
   await share();
-  await click(q('button[aria-label="关闭分享"]'));
+  await click(q('button[aria-label="Close sharing"]'));
   await waitFor(`!${q(dialog)}`);
   await share();
-  await choice('保存 HTML 副本');
+  await choice('Save HTML copy');
   const file = async ext => {
-    const message = await waitFor(`${q('span[title^="已保存到 "]')}?.title.endsWith('.${ext}') && ${q('span[title^="已保存到 "]')}.title`);
-    return readFile(message.slice('已保存到 '.length));
+    const message = await waitFor(`${q('span[title^="Saved to "]')}?.title.endsWith('.${ext}') && ${q('span[title^="Saved to "]')}.title`);
+    return readFile(message.slice('Saved to '.length));
   };
   assert.match((await file('html')).toString(), /Renamed/);
   for (const [label,w] of [['PNG 1×',400], ['PDF',0], ['PNG 2×',800]]) {
-    await click(title('导出画板 · Renamed'));
+    await click(title('Export artboard · Renamed'));
     await menu(label);
     const bytes = await file(w ? 'png' : 'pdf');
     if (w) assert.equal(bytes.readUInt32BE(16),w);
@@ -109,24 +109,24 @@ export async function testInspector({ ui, open, data }) {
   await send('Page.navigate', { url: project.url });
   await waitFor(`!!${frame(b.id)}`);
   await ui.frameBounds(frame(a.id));
-  await click(title('属性 / 代码'));
+  await click(title('Properties / Code'));
   const divider = q('[aria-label="Resize properties panel"]');
   await drag(await point(divider),-63,0);
   await waitFor(`${q('aside')}.offsetWidth === 399`);
   const x = `parseFloat(${board(a.id)}.style.left)`;
   const left = initial.artboards[0].x, right = initial.artboards[1].x;
-  for (const [label, target] of [['右对齐',right], ['水平居中',Math.round((left+right)/2)], ['左对齐',left]]) {
-    if (label === '左对齐') await click(`${ui.all('button[title="展开内部图层树"]')}[1].parentElement.parentElement`);
+  for (const [label, target] of [['Align right',right], ['Center horizontally',Math.round((left+right)/2)], ['Align left',left]]) {
+    if (label === 'Align left') await click(`${ui.all('button[title="Expand layers"]')}[1].parentElement.parentElement`);
     await click(title(label));
-    const pos = label === '左对齐' ? `parseFloat(${board(b.id)}.style.left)` : x;
+    const pos = label === 'Align left' ? `parseFloat(${board(b.id)}.style.left)` : x;
     await waitFor(`${pos} === ${target}`);
     await key('z','KeyZ',2);
-    await waitFor(`${pos} === ${label === '左对齐' ? right : left}`);
+    await waitFor(`${pos} === ${label === 'Align left' ? right : left}`);
   }
-  await click(`${title('展开内部图层树')}.parentElement.parentElement`);
-  await click(title('隐藏画板'));
+  await click(`${title('Expand layers')}.parentElement.parentElement`);
+  await click(title('Hide artboard'));
   await waitFor(`!${frame(a.id)}`);
-  await click(title('显示画板'));
+  await click(title('Show artboard'));
   await waitFor(`!!${frame(a.id)}`);
   await replace(q('aside input[type=text]'),'Revised');
   await replace(ui.field('Width'),'512');
@@ -146,40 +146,40 @@ export async function testInspector({ ui, open, data }) {
     await click(button(label,'aside'));
     await waitFor(`${board(a.id)}.style.width === '${width}px' && ${board(a.id)}.style.height === '${height}px'`);
   }
-  for (const [name,style] of [['实线','solid'], ['虚线','dashed'], ['点线','dotted'], ['无边框','none']]) {
+  for (const [name,style] of [['Solid','solid'], ['Dashed','dashed'], ['Dotted','dotted'], ['No border','none']]) {
     await click(title(name));
     await saved(project.read,p=>p.artboards[0].borderStyle===style);
   }
-  await click(title('锁定位置'));
+  await click(title('Lock position'));
   await waitFor(`!${board(a.id)}.querySelector('[data-resize-handle]')`);
-  await click(title('解锁位置'));
-  await click(title('复制 ('));
+  await click(title('Unlock position'));
+  await click(title('Duplicate ('));
   await waitFor(`${q('.canvas-viewport')}.querySelectorAll('iframe').length===3`);
-  await click(q('aside button[title=删除]'));
+  await click(q('aside button[title="Delete"]'));
   await waitFor(`${q('.canvas-viewport')}.querySelectorAll('iframe').length===2`);
-  await click(`${title('展开内部图层树')}.parentElement.parentElement`);
+  await click(`${title('Expand layers')}.parentElement.parentElement`);
   await click(button('Code','aside'));
   const code = q('aside textarea');
-  await click(button('复制','aside'));
+  await click(button('Copy','aside'));
   await waitFor("window['text/plain']?.includes('Inspector</h1>')");
   await replace(code, '<main><div><p>Updated by code</p></div></main>');
   await key('s','KeyS',2);
   await saved(project.read,p=>p.artboards[0].html.includes('Updated by code'));
   await click(button('Properties','aside'));
-  await click(button('点选画板内部元素'));
-  await click(title('展开内部图层树'));
-  await click(q('aside button[aria-label^="切换子图层"]'));
-  const treeRow = q('aside button[aria-label^="切换子图层"]');
+  await click(button('Select an element on the artboard'));
+  await click(title('Expand layers'));
+  await click(q('aside button[aria-label^="Toggle child layers"]'));
+  const treeRow = q('aside button[aria-label^="Toggle child layers"]');
   await waitFor(`${treeRow}.ariaExpanded === 'true'`);
   await click(`${treeRow}.parentElement`);
-  await waitFor(`!!(${button('父级','aside')})`);
-  await click(`${title('展开内部图层树')}.parentElement.parentElement`);
-  await click(button('删除画板'));
+  await waitFor(`!!(${button('Parent','aside')})`);
+  await click(`${title('Expand layers')}.parentElement.parentElement`);
+  await click(button('Delete artboard'));
   await waitFor(`!${frame(a.id)} && !!${frame(b.id)}`);
-  for (const [label,id,remove] of [['Title “Subtitle”','heading','删除文字'],['Note “Memo”','note','删除便签'],['rectangle','rect','删除图形']]) {
+  for (const [label,id,remove] of [['Title “Subtitle”','heading','Delete text'],['Note “Memo”','note','Delete note'],['Rectangle','rect','Delete shape']]) {
     await click(button(label,'aside'));
     if (id === 'note') {
-      await replace(q('aside input[placeholder=可选标题]'),'Task');
+      await replace(q('aside input[placeholder="Optional title"]'),'Task');
       await replace(ui.field('Width'),'285');
       await click(q('aside button[aria-pressed=false][title]'));
       await saved(project.read, p=>p.stickyNotes[0].color !== 'yellow' && p.stickyNotes[0].title==='Task' && p.stickyNotes[0].width===285);
@@ -192,7 +192,7 @@ export async function testInspector({ ui, open, data }) {
       await replace(ui.field('Height'),'180');
       await ui.color(ui.field('Fill','button'),'#AA55BB');
       await ui.color(ui.field('Stroke','button'),'#114466');
-      await click(q('aside button[title=虚线]'));
+      await click(q('aside button[title="Dashed"]'));
       await saved(project.read,p=>p.shapes.some(s=>s.width===220 && s.height===180 && s.fill==='#AA55BB'
         && s.stroke==='#114466' && s.borderStyle==='dashed'));
     }

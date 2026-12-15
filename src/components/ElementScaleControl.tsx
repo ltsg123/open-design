@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
@@ -14,7 +15,7 @@ const handles = [
   { name: 'bottom', x: 0.5, y: 1, cursor: 'ns-resize' },
   { name: 'bottom left', x: 0, y: 1, cursor: 'nesw-resize' },
   { name: 'left', x: 0, y: 0.5, cursor: 'ew-resize' },
-];
+] as const;
 
 type Handle = typeof handles[number];
 type HandleDrag = {
@@ -82,9 +83,9 @@ export function ElementSelectionBounds({ rect, memberRects, zoom, edges = false,
       const hitSize = Math.min(16, Math.max(2, Math.min(rect.width, rect.height) * zoom / 3));
       const markerSize = Math.min(7, hitSize);
       const marker: React.CSSProperties = { width: markerSize, height: markerSize, border: '1px solid #2563eb', background: 'white' };
-      if (!gesture) return <span key={h.name} aria-label={h.name[0].toUpperCase() + h.name.slice(1) + ' selection corner'}
+      if (!gesture) return <span key={h.name} aria-label={t('{0} selection corner', t(h.name)).replace(/^./, c => c.toUpperCase())}
         style={{ ...position, ...marker, pointerEvents: 'auto' }} onPointerDown={e => e.stopPropagation()} />;
-      return <button key={h.name} type="button" tabIndex={-1} aria-label={`${onResize ? 'Resize' : 'Scale'} from ${h.name}`}
+      return <button key={h.name} type="button" tabIndex={-1} aria-label={t(onResize ? 'Resize from {0}' : 'Scale from {0}', t(h.name))}
         style={{ ...position, width: hitSize, height: hitSize, cursor: h.cursor, touchAction: 'none', pointerEvents: 'auto', display: 'grid', placeItems: 'center' }}
         onPointerDown={e => {
           if (!e.isPrimary || e.button !== 0 || !box.current || !shield.current) return;
@@ -207,20 +208,20 @@ export function ElementScaleControl({ rect, memberRects, zoom, onScale, onClose,
       end: () => { drag.current = null; },
     }} />
     <ScreenOverlay anchorStyle={{ left: rect.left + rect.width / 2, top: rect.top }} onClose={() => finish(false)}>
-      <div role="dialog" aria-label="Scale" className="canvas-selection-toolbar flex items-center gap-2 bg-white border border-[#141413]/10 rounded-xl shadow-lg px-1.5 py-1 whitespace-nowrap" onKeyDown={e => {
+      <div role="dialog" aria-label={t("Scale")} className="canvas-selection-toolbar flex items-center gap-2 bg-white border border-[#141413]/10 rounded-xl shadow-lg px-1.5 py-1 whitespace-nowrap" onKeyDown={e => {
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); finish(true); }
         if (e.key === 'Escape') { e.preventDefault(); finish(false); }
       }}>
-        <label htmlFor="element-scale" className="text-xs font-medium">Scale</label>
-        <input ref={input} id="element-scale" aria-label="Scale percentage" autoFocus value={draft} onFocus={e => e.target.select()} onChange={e => {
+        <label htmlFor="element-scale" className="text-xs font-medium">{t("Scale")}</label>
+        <input ref={input} id="element-scale" aria-label={t("Scale percentage")} autoFocus value={draft} onFocus={e => e.target.select()} onChange={e => {
           const next = e.target.value;
           setDraft(next);
           const n = parseFloat(next);
           if (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(next) && n >= 1 && n <= 1000) preview(n, current.current.offset);
-        }} aria-invalid={!valid} title="Type a percentage, or drag a handle. Enter keeps it, Escape cancels." className="w-20 h-7 px-2 rounded-md border border-[#141413]/15 text-xs outline-none focus:border-[#2563EB]" />
-        <button title="Done (Enter)" aria-label="Done (Enter)" disabled={!valid} onClick={() => finish(true)} className="w-7 h-7 rounded-md hover:bg-[#F3F2EC] disabled:opacity-40"><Check className="w-4 h-4 mx-auto" /></button>
-        <button title="Cancel (Esc)" aria-label="Cancel (Esc)" onClick={() => finish(false)} className="w-7 h-7 rounded-md hover:bg-[#F3F2EC]"><X className="w-4 h-4 mx-auto" /></button>
+        }} aria-invalid={!valid} title={t("Type a percentage, or drag a handle. Enter keeps it, Escape cancels.")} className="w-20 h-7 px-2 rounded-md border border-[#141413]/15 text-xs outline-none focus:border-[#2563EB]" />
+        <button title={t("Done (Enter)")} aria-label={t("Done (Enter)")} disabled={!valid} onClick={() => finish(true)} className="w-7 h-7 rounded-md hover:bg-[#F3F2EC] disabled:opacity-40"><Check className="w-4 h-4 mx-auto" /></button>
+        <button title={t("Cancel (Esc)")} aria-label={t("Cancel (Esc)")} onClick={() => finish(false)} className="w-7 h-7 rounded-md hover:bg-[#F3F2EC]"><X className="w-4 h-4 mx-auto" /></button>
       </div>
     </ScreenOverlay>
   </>;

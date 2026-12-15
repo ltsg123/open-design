@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { NoteTextStylePicker } from './NoteTextStylePicker';
 import { stickyPalette, stickySwatch } from '../utils/stickyColors';
 import { canvasTextSize, stickyTextSize } from '../utils/canvasText';
@@ -100,11 +101,11 @@ export function ShareExportPopover({ title, projectId, boardCount, hasPageArtboa
       if (value) localStorage.setItem(storageKey, value);
       else localStorage.removeItem(storageKey);
       sessionEndpoints.delete(storageKey);
-      setNotice(value ? '已为此项目保存在当前浏览器' : '地址已清除');
+      setNotice(value ? t("Saved in this browser for this project") : t("Endpoint cleared"));
     } catch {
       // Some hosts allow reads but reject writes. Never restore a stale address in this window.
       sessionEndpoints.set(storageKey, value);
-      setNotice(value ? '存储受限，仅在当前窗口记住' : '已清除当前窗口的地址');
+      setNotice(value ? t("Storage unavailable. Saved for this window only.") : t("Cleared the endpoint for this window"));
     }
     setSaved(value);
   };
@@ -138,67 +139,67 @@ export function ShareExportPopover({ title, projectId, boardCount, hasPageArtboa
     </button>
   );
 
-  return <div role="dialog" aria-label="分享与导出" onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
+  return <div role="dialog" aria-label={t("Share and export")} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
     className="absolute right-3 top-[44px] w-[430px] max-w-[calc(100%_-_24px)] rounded-xl border border-black/10 bg-white shadow-[0_8px_32px_-6px_#0003] z-[71] max-h-[calc(100%-52px)] overflow-y-auto studio-scroll">
     <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
       <strong className="truncate text-sm">{title}</strong>
-      <button type="button" aria-label="关闭分享" className="w-7 h-7 rounded-md grid place-items-center hover:bg-[#F3F3F1] cursor-pointer" onClick={onClose}><X size={16} /></button>
+      <button type="button" aria-label={t("Close sharing")} className="w-7 h-7 rounded-md grid place-items-center hover:bg-[#F3F3F1] cursor-pointer" onClick={onClose}><X size={16} /></button>
     </div>
-    <div role="tablist" aria-label="分享方式" className="mx-4 flex bg-[#F3F3F1] p-0.5 rounded-lg">
+    <div role="tablist" aria-label={t("Sharing options")} className="mx-4 flex bg-[#F3F3F1] p-0.5 rounded-lg">
       {(['share', 'export'] as const).map(id => <button role="tab" key={id} aria-selected={tab === id}
         onClick={() => { setTab(id); setMore(false); }}
-        className={`flex-1 h-7 rounded-md text-xs font-medium cursor-pointer ${tab === id ? 'bg-white shadow-sm' : 'text-[#686765]'}`}>{id === 'share' ? '共享' : '导出'}</button>)}
+        className={`flex-1 h-7 rounded-md text-xs font-medium cursor-pointer ${tab === id ? 'bg-white shadow-sm' : 'text-[#686765]'}`}>{id === 'share' ? t("Publish") : t("Export")}</button>)}
     </div>
     {tab === 'share' ? <div className="p-4 text-[13px] space-y-3">
       <div className="flex items-center gap-3">
         <span className="w-8 h-8 shrink-0 rounded-full grid place-items-center bg-[#EFEFEB]"><Lock size={15}/></span>
-        <div><h3 className="font-medium">{lab ? '本机模拟发布' : '自定义发布'}</h3>
-          <p className="text-xs leading-5 text-[#676663] mt-0.5">{!hasArtboards ? '请先添加可见画板。' : lab
-            ? '可填示例地址试用。仅生成本机预览，不会连接发布服务。'
-            : `点击发布后，项目标题和所有页面的 ${boardCount} 个可见画板（含 HTML 和脚本）将上传到下方服务。持链接者可查看。`}</p>
+        <div><h3 className="font-medium">{lab ? t("Local preview") : t("Custom publishing")}</h3>
+          <p className="text-xs leading-5 text-[#676663] mt-0.5">{!hasArtboards ? t("Add a visible artboard first.") : lab
+            ? t("Use a sample endpoint to try a local preview. Nothing is uploaded.")
+            : t("Publishing uploads the project title and all visible artboards across every page ({0} total), including HTML and scripts, to the service below. Anyone with the link can view them.", boardCount)}</p>
         </div>
       </div>
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label htmlFor="publish-endpoint" className="font-medium">发布地址</label>
+          <label htmlFor="publish-endpoint" className="font-medium">{t("Publishing endpoint")}</label>
           <div className="flex items-center gap-3 text-xs">
-            {saved && <button type="button" disabled={publishing} onClick={() => storeAddress('')} className="text-[#6B6A67] hover:underline cursor-pointer">清除地址</button>}
+            {saved && <button type="button" disabled={publishing} onClick={() => storeAddress('')} className="text-[#6B6A67] hover:underline cursor-pointer">{t("Clear endpoint")}</button>}
             <button type="button" disabled={publishing || !endpoint || endpoint.href === saved} onClick={() => endpoint && storeAddress(endpoint.href)}
-              className="font-medium hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer">{saved && endpoint?.href === saved ? '已保存地址' : '保存地址'}</button>
+              className="font-medium hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer">{saved && endpoint?.href === saved ? t("Endpoint saved") : t("Save endpoint")}</button>
           </div>
         </div>
-        <input id="publish-endpoint" type="url" aria-label="发布地址" autoComplete="off" spellCheck={false} maxLength={2048} disabled={publishing}
+        <input id="publish-endpoint" type="url" aria-label={t("Publishing endpoint")} autoComplete="off" spellCheck={false} maxLength={2048} disabled={publishing}
           placeholder="https://preview.example.com/share" value={address} onChange={e => editAddress(e.target.value)}
           className="w-full rounded-md border border-black/15 px-2.5 py-2 text-xs outline-offset-1"/>
-        {address && !endpoint ? <p role="alert" className="text-xs mt-1.5 text-red-700">请填公网 HTTPS 接口地址，不含账号、参数或锚点。</p>
-          : <p role="status" className="text-xs mt-1.5 text-[#6B6A67]">{notice || (endpoint ? '确认将发布至 ' + endpoint.host : '填写自有发布接口，留空可直接导出文件。')}</p>}
+        {address && !endpoint ? <p role="alert" className="text-xs mt-1.5 text-red-700">{t("Enter a public HTTPS URL without credentials, query parameters or fragments.")}</p>
+          : <p role="status" className="text-xs mt-1.5 text-[#6B6A67]">{notice || (endpoint ? t("Publish to ") + endpoint.host : t("Use your own endpoint, or leave it blank to export files."))}</p>}
       </div>
-      {!lab && <label className="block text-xs text-[#575653]">发布令牌（可选，仅本次使用）
-        <input type="password" aria-label="发布令牌" autoComplete="new-password" disabled={!endpoint || publishing}
+      {!lab && <label className="block text-xs text-[#575653]">{t("Publishing token (optional, used once)")}
+        <input type="password" aria-label={t("Publishing token")} autoComplete="new-password" disabled={!endpoint || publishing}
           maxLength={1024} value={token} onChange={e => { setPublished(null); setToken(e.target.value); }}
           className="block w-full mt-1.5 rounded-md border border-black/15 px-2.5 py-2 text-xs"/>
-        {invalidToken && <span role="alert" className="text-red-700">令牌格式无效，请检查是否包含空格。</span>}
+        {invalidToken && <span role="alert" className="text-red-700">{t("Invalid token. Check for spaces.")}</span>}
       </label>}
-      {published && <input aria-label={lab ? '本机链接' : '公开链接'} value={published.url} readOnly onFocus={event => event.currentTarget.select()}
+      {published && <input aria-label={lab ? t("Local link") : t("Public link")} value={published.url} readOnly onFocus={event => event.currentTarget.select()}
         className="w-full rounded-md border border-black/15 px-2.5 py-1.5 text-xs" />}
       <div className="flex items-center justify-between gap-2">
-        <button type="button" disabled={!hasArtboards} onClick={() => exportFile('html')} className="text-xs px-2.5 h-8 rounded-md border border-black/15 hover:bg-[#F3F3F1] disabled:opacity-40 cursor-pointer">保存 HTML 副本</button>
+        <button type="button" disabled={!hasArtboards} onClick={() => exportFile('html')} className="text-xs px-2.5 h-8 rounded-md border border-black/15 hover:bg-[#F3F3F1] disabled:opacity-40 cursor-pointer">{t("Save HTML copy")}</button>
         <button type="button" disabled={!endpoint || !hasArtboards || publishing || invalidToken || !!published} onClick={copyPreview}
           className="inline-flex items-center gap-2 px-3 h-8 rounded-md bg-[#262624] text-white text-xs font-medium hover:bg-[#393936] disabled:opacity-40 cursor-pointer">
           {published?.copied && !publishing ? <Check size={14}/> : <Link2 size={14}/>}
-          {publishing ? '正在发布…' : published ? (published.copied ? '已复制链接' : '已生成链接') : lab ? '生成并复制本机链接' : '发布并复制公开链接'}
+          {publishing ? t("Publishing…") : published ? (published.copied ? t("Link copied") : t("Link ready")) : lab ? t("Create and copy local link") : t("Publish and copy public link")}
         </button>
       </div>
     </div> : <div className="p-2.5 pt-3">
       {more ? <>
-        <button type="button" onClick={() => setMore(false)} className="inline-flex items-center gap-1 text-xs text-[#64635F] rounded-md px-2 py-1.5 hover:bg-[#F3F3F1] cursor-pointer"><ChevronLeft size={14}/>返回</button>
-        <h3 className="text-xs font-medium text-[#757471] px-2.5 pt-2">文件格式</h3>
-        {exportRow('ZIP 压缩包', '整个项目的源文件和资源', <FileArchive size={19}/>, () => exportFile('zip'))}
+        <button type="button" onClick={() => setMore(false)} className="inline-flex items-center gap-1 text-xs text-[#64635F] rounded-md px-2 py-1.5 hover:bg-[#F3F3F1] cursor-pointer"><ChevronLeft size={14}/>{t("Back")}</button>
+        <h3 className="text-xs font-medium text-[#757471] px-2.5 pt-2">{t("File format")}</h3>
+        {exportRow(t("ZIP archive"), t("Project source files and assets"), <FileArchive size={19}/>, () => exportFile('zip'))}
       </> : <>
-        {exportRow('HTML', '独立网页', <FileCode2 size={19}/>, () => exportFile('html'), !hasArtboards)}
-        {exportRow('PDF', '适合打印和分享的文档', <FileText size={19}/>, () => exportFile('pdf'), !hasPageArtboards)}
-        {exportRow('PNG', '图片', <ImageIcon size={19}/>, () => exportFile('png'), !hasPageArtboards)}
-        <div className="border-t border-black/10 mt-1 pt-1">{exportRow('更多格式和应用', '', <LayoutGrid size={18}/>, () => setMore(true))}</div>
+        {exportRow('HTML', t("Standalone page"), <FileCode2 size={19}/>, () => exportFile('html'), !hasArtboards)}
+        {exportRow('PDF', t("Document for printing and sharing"), <FileText size={19}/>, () => exportFile('pdf'), !hasPageArtboards)}
+        {exportRow('PNG', t("Image"), <ImageIcon size={19}/>, () => exportFile('png'), !hasPageArtboards)}
+        <div className="border-t border-black/10 mt-1 pt-1">{exportRow(t("More formats and apps"), '', <LayoutGrid size={18}/>, () => setMore(true))}</div>
       </>}
     </div>}
   </div>;
@@ -237,7 +238,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
     >
       <div className="px-3.5 py-2.5 border-b border-[#141413]/[0.07] flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="text-[12.5px] font-semibold text-[#141413]">全部评论</span>
+          <span className="text-[12.5px] font-semibold text-[#141413]">{t("All comments")}</span>
           <div className="flex items-center bg-[#F3F2EC] p-0.5 rounded-md text-[11px]">
             <button
               onClick={() => setFilter('open')}
@@ -245,7 +246,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                 filter === 'open' ? 'bg-white text-[#141413] font-medium shadow-2xs' : 'text-[#73716A]'
               }`}
             >
-              未解决
+              {t("Open")}
             </button>
             <button
               onClick={() => setFilter('all')}
@@ -253,11 +254,11 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                 filter === 'all' ? 'bg-white text-[#141413] font-medium shadow-2xs' : 'text-[#73716A]'
               }`}
             >
-              全部
+              {t("All")}
             </button>
           </div>
         </div>
-        <button aria-label="关闭评论"
+        <button aria-label={t("Close comments")}
           onClick={onClose}
           className="w-6 h-6 rounded-md text-[#8C8A82] hover:text-[#141413] hover:bg-[#F3F2EC] flex items-center justify-center cursor-pointer"
         >
@@ -269,7 +270,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
         {shown.length === 0 ? (
           <div className="py-10 text-center text-[12px] text-[#8C8A82]">
             <MessageSquare className="w-5 h-5 mx-auto mb-1.5 opacity-40" />
-            暂无评论
+            {t("No comments yet")}
           </div>
         ) : (
           shown.map((cmt) => {
@@ -290,7 +291,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                       {cmt.number}
                     </span>
                     <span className="text-[11.5px] font-medium text-[#141413] truncate">
-                      {ab ? ab.title : '画布批注'}
+                      {ab ? ab.title : t("Canvas comment")}
                     </span>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -300,7 +301,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                           e.stopPropagation();
                           onResolve(cmt.id);
                         }}
-                        title="标记解决"
+                        title={t("Resolve")}
                         className="text-[#2E8B57] hover:bg-[#2E8B57]/10 p-1 rounded cursor-pointer"
                       >
                         <Check className="w-3 h-3" />
@@ -311,7 +312,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                         e.stopPropagation();
                         onDelete(cmt.id);
                       }}
-                      title="删除评论"
+                      title={t("Delete comment")}
                       className="text-[#8C8A82] hover:text-[#B84A39] hover:bg-[#B84A39]/10 p-1 rounded cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -329,7 +330,7 @@ export const AllCommentsDrawer: React.FC<AllCommentsDrawerProps> = ({
                     className="w-full h-7 rounded-lg bg-[#141413] hover:bg-[#2B2B28] text-white text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Sparkles className="w-3 h-3 text-[#D97757]" />
-                    发给 AI 修改
+                    {t("Send to AI for edits")}
                   </button>
                 )}
               </div>
@@ -408,13 +409,13 @@ export const StickyFloatingBar: React.FC<{
   const fill = stickySwatch(note.color);
   const listStyle = note.listStyle ?? 'bullet';
   const listChoices = [
-    { value: 'none', label: 'None', Icon: X },
-    { value: 'bullet', label: 'Bulleted list', Icon: List },
-    { value: 'number', label: 'Numbered list', Icon: ListOrdered },
+    { value: 'none', label: t("None"), Icon: X },
+    { value: 'bullet', label: t("Bulleted list"), Icon: List },
+    { value: 'number', label: t("Numbered list"), Icon: ListOrdered },
   ] as const;
   const buttonClass = 'w-7 h-7 rounded-md inline-grid place-items-center cursor-pointer hover:bg-[#F3F3F1] disabled:opacity-40';
   return (
-    <div role="toolbar" aria-label="选择操作" className={BAR_PILL_CLS}
+    <div role="toolbar" aria-label={t("Selection actions")} className={BAR_PILL_CLS}
       onMouseDown={event => {
         event.stopPropagation();
         if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
@@ -422,19 +423,19 @@ export const StickyFloatingBar: React.FC<{
       onPointerDown={event => event.stopPropagation()}>
       <NoteTextStylePicker size={stickyTextSize(note)} variant="Sticky" disabled={note.locked}
         onSize={px => onUpdate({ customSize: px })} onConvert={onConvertToTitle} />
-      <ColorPicker label="Ink" category="text" options={TEXT_COLOR_SWATCHES} value={note.textColor || fill.ink}
+      <ColorPicker label={t("Ink")} category="text" options={TEXT_COLOR_SWATCHES} value={note.textColor || fill.ink}
         disabled={note.locked} onChange={textColor => onUpdate({ textColor })} />
-      <button title="粗体" aria-pressed={!!note.bold} disabled={note.locked} onClick={() => onUpdate({ bold: !note.bold })} className={buttonClass}><Bold size={16} /></button>
-      <button title="斜体" aria-pressed={!!note.italic} disabled={note.locked} onClick={() => onUpdate({ italic: !note.italic })} className={buttonClass}><Italic size={16} /></button>
+      <button title={t("Bold")} aria-pressed={!!note.bold} disabled={note.locked} onClick={() => onUpdate({ bold: !note.bold })} className={buttonClass}><Bold size={16} /></button>
+      <button title={t("Italic")} aria-pressed={!!note.italic} disabled={note.locked} onClick={() => onUpdate({ italic: !note.italic })} className={buttonClass}><Italic size={16} /></button>
       {DIVIDER}
       <div className="relative">
-        <button title={`List: ${listChoices.find(choice => choice.value === listStyle)?.label}`}
+        <button title={t("List: {0}", listChoices.find(choice => choice.value === listStyle)?.label)}
           aria-haspopup="dialog" aria-expanded={popover === 'list'} disabled={note.locked}
           onClick={() => setPopover(popover === 'list' ? null : 'list')} className={buttonClass}>
           {listStyle === 'number' ? <ListOrdered size={16} /> : <List size={16} />}
         </button>
         {popover === 'list' && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={5} onClose={() => setPopover(null)}>
-          <div role="dialog" aria-label="List" className="bg-white border border-black/10 rounded-xl shadow-xl p-1.5 flex gap-1">
+          <div role="dialog" aria-label={t("List")} className="bg-white border border-black/10 rounded-xl shadow-xl p-1.5 flex gap-1">
             {listChoices.map(({ value, label, Icon }) => <button key={value} title={label} aria-label={label} aria-pressed={listStyle === value}
               onClick={() => { onUpdate({ listStyle: value }); setPopover(null); }}
               className={`${buttonClass} ${listStyle === value ? 'bg-[#E7EFFA] text-[#32689B]' : ''}`}><Icon size={15} /></button>)}
@@ -443,13 +444,13 @@ export const StickyFloatingBar: React.FC<{
       </div>
       {DIVIDER}
       <div className="relative">
-        <button title="Fill color" aria-expanded={popover === 'fill'} aria-haspopup="dialog" disabled={note.locked}
+        <button title={t("Fill color")} aria-expanded={popover === 'fill'} aria-haspopup="dialog" disabled={note.locked}
           onClick={() => setPopover(popover === 'fill' ? null : 'fill')} className={buttonClass}>
           <span style={{ backgroundColor: fill.fill }} className="w-5 h-5 rounded-[4px] border" />
         </button>
         {popover === 'fill' && <ScreenOverlay anchorStyle={{ left: 0, top: '100%' }} placement="below" align="start" gap={5} onClose={() => setPopover(null)}>
-          <div role="dialog" aria-label="Fill color" className="bg-white border border-black/10 rounded-xl shadow-xl p-2 grid grid-cols-3 gap-2">
-            {stickyPalette.map(color => <button key={color.id} aria-label={color.label} title={color.label} aria-pressed={note.color === color.id}
+          <div role="dialog" aria-label={t("Fill color")} className="bg-white border border-black/10 rounded-xl shadow-xl p-2 grid grid-cols-3 gap-2">
+            {stickyPalette.map(color => <button key={color.id} aria-label={t(color.label)} title={t(color.label)} aria-pressed={note.color === color.id}
               onClick={() => { onUpdate({ color: color.id }); setPopover(null); }}
               style={{ backgroundColor: color.fill }} className="w-7 h-7 rounded-md border grid place-items-center cursor-pointer">
               {note.color === color.id && <Check size={14} />}
@@ -458,10 +459,10 @@ export const StickyFloatingBar: React.FC<{
         </ScreenOverlay>}
       </div>
       {DIVIDER}
-      <button title={note.locked ? '解锁位置' : '锁定位置'} aria-pressed={!!note.locked} onClick={() => onUpdate({ locked: !note.locked })}
+      <button title={note.locked ? t("Unlock position") : t("Lock position")} aria-pressed={!!note.locked} onClick={() => onUpdate({ locked: !note.locked })}
         className={buttonClass}><Lock size={16} /></button>
       {DIVIDER}
-      <button title="对此便签添加批注" onClick={onAddComment} className={buttonClass}><CommentBubbleIcon /></button>
+      <button title={t("Comment on this note")} onClick={onAddComment} className={buttonClass}><CommentBubbleIcon /></button>
     </div>
   );
 };
@@ -475,24 +476,24 @@ export const HeadingFloatingBar: React.FC<{
   const bold = heading.bold ?? heading.kind !== 'text';
   const toolButton = 'w-7 h-7 rounded-md inline-grid place-items-center cursor-pointer hover:bg-[#F3F3F1] disabled:opacity-40';
   return (
-    <div role="toolbar" aria-label="选择操作" className={BAR_PILL_CLS}
+    <div role="toolbar" aria-label={t("Selection actions")} className={BAR_PILL_CLS}
       onMouseDown={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
       <NoteTextStylePicker size={canvasTextSize(heading)} variant="Title" disabled={heading.locked}
         onSize={(px, size) => onUpdate({ kind: 'text', size: size ?? 'md', customSize: size ? undefined : px, bold })}
         onConvert={onConvertToSticky} />
-      <ColorPicker label="文字颜色" category="text" value={heading.color || '#191919'} disabled={heading.locked} onChange={color => onUpdate({ color })} />
-      <button type="button" title="粗体" aria-pressed={bold} disabled={heading.locked} onClick={() => onUpdate({ bold: !bold })} className={toolButton}>
+      <ColorPicker label={t("Text color")} category="text" value={heading.color || '#191919'} disabled={heading.locked} onChange={color => onUpdate({ color })} />
+      <button type="button" title={t("Bold")} aria-pressed={bold} disabled={heading.locked} onClick={() => onUpdate({ bold: !bold })} className={toolButton}>
         <Bold size={16} />
       </button>
-      <button type="button" title="斜体" aria-pressed={!!heading.italic} disabled={heading.locked} onClick={() => onUpdate({ italic: !heading.italic })} className={toolButton}>
+      <button type="button" title={t("Italic")} aria-pressed={!!heading.italic} disabled={heading.locked} onClick={() => onUpdate({ italic: !heading.italic })} className={toolButton}>
         <Italic size={16} />
       </button>
       {DIVIDER}
-      <button type="button" title={heading.locked ? '解锁位置' : '锁定位置'} aria-pressed={!!heading.locked} onClick={() => onUpdate({ locked: !heading.locked })} className={toolButton}>
+      <button type="button" title={heading.locked ? t("Unlock position") : t("Lock position")} aria-pressed={!!heading.locked} onClick={() => onUpdate({ locked: !heading.locked })} className={toolButton}>
         <Lock size={16} />
       </button>
       {DIVIDER}
-      <button type="button" title="添加批注" onClick={onAddComment} className={toolButton}><CommentBubbleIcon /></button>
+      <button type="button" title={t("Add comment")} onClick={onAddComment} className={toolButton}><CommentBubbleIcon /></button>
     </div>
   );
 };
@@ -537,15 +538,15 @@ export const ContainerFloatingBar: React.FC<{
     <div
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      role="toolbar" aria-label="选择操作" className={`${BAR_PILL_CLS} relative`}
+      role="toolbar" aria-label={t("Selection actions")} className={`${BAR_PILL_CLS} relative`}
     >
       {/* Fill Swatch (dashed border square when transparent, matching container_bar.png!) */}
-      <ColorPicker label="填充背景色" disabled={locked} value={isTransparent ? "" : fill} onChange={onUpdateFill} />
+      <ColorPicker label={t("Fill color")} disabled={locked} value={isTransparent ? "" : fill} onChange={onUpdateFill} />
 
       {/* Border weight/color popover */}
       <div className="relative">
         <button
-          title="边框粗细与颜色"
+          title={t("Border width and color")}
           onClick={() => setOpenPop(openPop === 'border' ? null : 'border')}
           className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
             openPop === 'border' ? 'bg-[#ECEBE6] text-[#141413]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -566,7 +567,7 @@ export const ContainerFloatingBar: React.FC<{
               className="w-12 h-7 px-1.5 rounded-md bg-[#F6F6F4] border border-[#141413]/[0.08] font-mono-code text-[11px] outline-none"
             />
             <span className="text-[10.5px] text-[#8C8A82]">px</span>
-            <ColorPicker label="边框颜色" category="border" disabled={locked} value={borderColor} onChange={(color) => onUpdateBorder(Math.max(1, borderWidth), color)} />
+            <ColorPicker label={t("Border color")} category="border" disabled={locked} value={borderColor} onChange={(color) => onUpdateBorder(Math.max(1, borderWidth), color)} />
           </div></ScreenOverlay>
         )}
       </div>
@@ -576,7 +577,7 @@ export const ContainerFloatingBar: React.FC<{
       {/* Corner Radius popover */}
       <div className="relative">
         <button
-          title="圆角"
+          title={t("Corner radius")}
           onClick={() => setOpenPop(openPop === 'radius' ? null : 'radius')}
           className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
             openPop === 'radius' ? 'bg-[#ECEBE6] text-[#141413]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -605,7 +606,7 @@ export const ContainerFloatingBar: React.FC<{
       {showPadding && onUpdatePadding && (
         <div className="relative">
           <button
-            title="内边距"
+            title={t("Padding")}
             onClick={() => setOpenPop(openPop === 'padding' ? null : 'padding')}
             className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
               openPop === 'padding'
@@ -636,7 +637,7 @@ export const ContainerFloatingBar: React.FC<{
       {DIVIDER}
 
       <button
-        title={locked ? '解锁' : '锁定'}
+        title={locked ? t("Unlock") : t("Lock")}
         onClick={onToggleLock}
         className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
           locked ? 'bg-[#2563EB]/[0.12] text-[#2563EB]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -648,14 +649,14 @@ export const ContainerFloatingBar: React.FC<{
       {DIVIDER}
 
       <button
-        title="添加批注"
+        title={t("Add comment")}
         onClick={onAddComment}
         className="w-7 h-7 rounded-md text-[#3B3A37] hover:bg-[#F3F2EC] flex items-center justify-center cursor-pointer"
       >
         <CommentBubbleIcon />
       </button>
 
-      <button title="Properties" aria-label="Properties" onClick={onProperties}
+      <button title={t("Properties")} aria-label={t("Properties")} onClick={onProperties}
         className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[#F3F2EC] cursor-pointer">
         <MoreHorizontal size={15} />
       </button>
@@ -727,15 +728,15 @@ export const InnerElementFloatingBar: React.FC<{
         }
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      role="toolbar" aria-label="选择操作" className={`${BAR_PILL_CLS} relative`}
+      role="toolbar" aria-label={t("Selection actions")} className={`${BAR_PILL_CLS} relative`}
     >
       <TextStylePicker element={element} onChange={onUpdateStyle} />
 
       {/* Text Color */}
-      <ColorPicker label="文字颜色" category="text" disabled={element.locked} mixed={element.mixedStyles.includes('color')} value={element.styles.color || '#141413'} onChange={(color) => onUpdateStyle({ color })} />
+      <ColorPicker label={t("Text color")} category="text" disabled={element.locked} mixed={element.mixedStyles.includes('color')} value={element.styles.color || '#141413'} onChange={(color) => onUpdateStyle({ color })} />
 
       <button
-        title="粗体" disabled={element.locked} aria-pressed={isBold}
+        title={t("Bold")} disabled={element.locked} aria-pressed={isBold}
         onClick={() => onUpdateStyle({ fontWeight: isBold ? '400' : '700' })}
         className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
           isBold ? 'bg-[#ECEBE6] text-[#141413]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -744,7 +745,7 @@ export const InnerElementFloatingBar: React.FC<{
         <Bold className="w-[14px] h-[14px]" strokeWidth={2.1} />
       </button>
       <button
-        title="斜体" disabled={element.locked} aria-pressed={isItalic}
+        title={t("Italic")} disabled={element.locked} aria-pressed={isItalic}
         onClick={() => onUpdateStyle({ fontStyle: isItalic ? 'normal' : 'italic' })}
         className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
           isItalic ? 'bg-[#ECEBE6] text-[#141413]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -753,7 +754,7 @@ export const InnerElementFloatingBar: React.FC<{
         <Italic className="w-[14px] h-[14px]" strokeWidth={1.9} />
       </button>
       <button
-        title="下划线" disabled={element.locked} aria-pressed={isUnderline}
+        title={t("Underline")} disabled={element.locked} aria-pressed={isUnderline}
         onClick={() =>
           onUpdateStyle({ textDecoration: isUnderline ? 'none' : 'underline' })
         }
@@ -767,7 +768,7 @@ export const InnerElementFloatingBar: React.FC<{
       {/* Link Popover */}
       <div className="relative">
         <button
-          title="链接目标" disabled={element.locked || multiple}
+          title={t("Link target")} disabled={element.locked || multiple}
           onClick={() => {
             setLinkDraft(element.href || element.linkTarget || '');
             setOpenPop(openPop === 'link' ? null : 'link');
@@ -790,7 +791,7 @@ export const InnerElementFloatingBar: React.FC<{
               }}
               className="w-full h-7 px-2 rounded-md bg-[#F6F6F4] border border-[#141413]/[0.08] text-[11.5px] outline-none"
             >
-              <option value="">跳转画板：无</option>
+              <option value="">{t("Link to artboard: None")}</option>
               {artboards.map((ab) => (
                 <option key={ab.id} value={ab.id}>
                   {ab.title}
@@ -812,7 +813,7 @@ export const InnerElementFloatingBar: React.FC<{
                 }}
                 className="h-7 px-2 rounded-md bg-[#141413] text-white text-[11px] cursor-pointer"
               >
-                应用
+                {t("Apply")}
               </button>
             </div>
           </div></ScreenOverlay>
@@ -823,27 +824,27 @@ export const InnerElementFloatingBar: React.FC<{
 
       {/* List / Align — explicit choices, with the current value marked. */}
       <div className="relative">
-        <button title={multiple ? 'Make lists one text at a time' : '列表样式'} aria-label={multiple ? 'Make lists one text at a time' : '列表样式'} aria-haspopup="dialog" aria-expanded={openPop === 'list'} disabled={element.locked || multiple} onClick={() => setOpenPop(openPop === 'list' ? null : 'list')} className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer disabled:opacity-40 ${openPop === 'list' ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}><List size={14} /></button>
-        {openPop === 'list' && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={6} onClose={() => setOpenPop(null)}><div role="dialog" aria-label="List" className="bg-white rounded-xl border border-[#141413]/10 shadow-xl p-2 flex gap-1">
-          {([['none', 'None', X], ['disc', 'Bulleted list', List], ['decimal', 'Numbered list', ListOrdered]] as const).map(([value, label, Icon]) => {
+        <button title={multiple ? t("Make lists one text at a time") : t("List style")} aria-label={multiple ? t("Make lists one text at a time") : t("List style")} aria-haspopup="dialog" aria-expanded={openPop === 'list'} disabled={element.locked || multiple} onClick={() => setOpenPop(openPop === 'list' ? null : 'list')} className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer disabled:opacity-40 ${openPop === 'list' ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}><List size={14} /></button>
+        {openPop === 'list' && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={6} onClose={() => setOpenPop(null)}><div role="dialog" aria-label={t("List")} className="bg-white rounded-xl border border-[#141413]/10 shadow-xl p-2 flex gap-1">
+          {([['none', t("None"), X], ['disc', t("Bulleted list"), List], ['decimal', t("Numbered list"), ListOrdered]] as const).map(([value, label, Icon]) => {
             const current = element.styles.display === 'list-item' ? element.styles.listStyleType || 'disc' : 'none';
             return <button key={value} title={label} aria-label={label} aria-pressed={current === value} onClick={() => onUpdateStyle({ display: value === 'none' ? 'block' : 'list-item', listStyleType: value, listStylePosition: 'inside' })} className={`w-8 h-8 rounded-md flex items-center justify-center cursor-pointer ${current === value ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}><Icon size={16} /></button>;
           })}
         </div></ScreenOverlay>}
       </div>
       <div className="relative">
-        <button title={alignmentMixed ? 'Alignment: mixed' : '文本对齐'} aria-label={alignmentMixed ? 'Alignment: mixed' : '文本对齐'} aria-haspopup="dialog" aria-expanded={openPop === 'align'} disabled={element.locked} onClick={() => setOpenPop(openPop === 'align' ? null : 'align')} className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer disabled:opacity-40 ${openPop === 'align' ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}>
+        <button title={alignmentMixed ? t("Alignment: mixed") : t("Text alignment")} aria-label={alignmentMixed ? t("Alignment: mixed") : t("Text alignment")} aria-haspopup="dialog" aria-expanded={openPop === 'align'} disabled={element.locked} onClick={() => setOpenPop(openPop === 'align' ? null : 'align')} className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer disabled:opacity-40 ${openPop === 'align' ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}>
           {element.styles.textAlign === 'center' ? <AlignCenter size={14} /> : element.styles.textAlign === 'right' || element.styles.textAlign === 'end' ? <AlignRight size={14} /> : element.styles.textAlign === 'justify' ? <AlignJustify size={14} /> : <AlignLeft size={14} />}
         </button>
-        {openPop === 'align' && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={6} onClose={() => setOpenPop(null)}><div role="dialog" aria-label="Alignment" className="bg-white rounded-xl border border-[#141413]/10 shadow-xl p-2 flex gap-1">
-          {([['left', 'Left', AlignLeft], ['center', 'Center', AlignCenter], ['right', 'Right', AlignRight], ['justify', 'Justify', AlignJustify]] as const).map(([value, label, Icon]) => <button key={value} title={label} aria-label={label} aria-pressed={!alignmentMixed && (element.styles.textAlign === value || (value === 'left' && element.styles.textAlign === 'start') || (value === 'right' && element.styles.textAlign === 'end'))} onClick={() => onUpdateStyle({ textAlign: value })} className={`w-8 h-8 rounded-md flex items-center justify-center cursor-pointer ${!alignmentMixed && (element.styles.textAlign === value || (value === 'left' && element.styles.textAlign === 'start')) ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}><Icon size={16} /></button>)}
+        {openPop === 'align' && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={6} onClose={() => setOpenPop(null)}><div role="dialog" aria-label={t("Alignment")} className="bg-white rounded-xl border border-[#141413]/10 shadow-xl p-2 flex gap-1">
+          {([['left', t("Left"), AlignLeft], ['center', t("Center"), AlignCenter], ['right', t("Right"), AlignRight], ['justify', t("Justify"), AlignJustify]] as const).map(([value, label, Icon]) => <button key={value} title={label} aria-label={label} aria-pressed={!alignmentMixed && (element.styles.textAlign === value || (value === 'left' && element.styles.textAlign === 'start') || (value === 'right' && element.styles.textAlign === 'end'))} onClick={() => onUpdateStyle({ textAlign: value })} className={`w-8 h-8 rounded-md flex items-center justify-center cursor-pointer ${!alignmentMixed && (element.styles.textAlign === value || (value === 'left' && element.styles.textAlign === 'start')) ? 'bg-[#ECEBE6]' : 'hover:bg-[#F3F2EC]'}`}><Icon size={16} /></button>)}
         </div></ScreenOverlay>}
       </div>
 
       {DIVIDER}
 
       <button
-        title={element.locked ? '解锁' : '锁定'}
+        title={element.locked ? t("Unlock") : t("Lock")}
         onClick={() => onUpdateAttr('data-dc-locked', element.locked ? null : 'true')}
         className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
           element.locked ? 'bg-[#2563EB]/[0.12] text-[#2563EB]' : 'text-[#3B3A37] hover:bg-[#F3F2EC]'
@@ -855,14 +856,14 @@ export const InnerElementFloatingBar: React.FC<{
       {DIVIDER}
 
       <button
-        title="添加批注"
+        title={t("Add comment")}
         onClick={onAddComment}
         className="w-7 h-7 rounded-md text-[#3B3A37] hover:bg-[#F3F2EC] flex items-center justify-center cursor-pointer"
       >
         <CommentBubbleIcon />
       </button>
 
-      <button title="Properties" aria-label="Properties" onClick={onProperties}
+      <button title={t("Properties")} aria-label={t("Properties")} onClick={onProperties}
         className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[#F3F2EC] cursor-pointer">
         <MoreHorizontal size={15} />
       </button>
@@ -887,7 +888,7 @@ function LineSample({ style, width = 1.5 }: { style: LineStyle; width?: number }
 export function DrawingOptions({ width, style, onWidth, onStyle }: {
   width: number; style: LineStyle; onWidth: (width: number) => void; onStyle: (style: LineStyle) => void;
 }) {
-  return <div role="toolbar" aria-label="Drawing options" className={BAR_PILL_CLS}
+  return <div role="toolbar" aria-label={t("Drawing options")} className={BAR_PILL_CLS}
     onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
     {[1, 2, 4, 8].map(w => <button type="button" key={w} aria-pressed={width === w} title={`${w} px`} className={inkButton}
       onClick={() => onWidth(w)}><LineSample style="solid" width={w * 0.78} /></button>)}
@@ -900,13 +901,13 @@ export function DrawingOptions({ width, style, onWidth, onStyle }: {
 export function ShapeFloatingBar({ shape, onUpdate, onAddComment }: ShapeBarProps) {
   const closed = shape.kind === 'rectangle' || shape.kind === 'ellipse';
   const [options, setOptions] = useState(false);
-  return <div role="toolbar" aria-label="Shape actions" className={BAR_PILL_CLS}
+  return <div role="toolbar" aria-label={t("Shape actions")} className={BAR_PILL_CLS}
     onMouseDown={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
-    <ColorPicker label={closed ? 'Fill' : 'Stroke'} category={closed ? 'fill' : 'border'}
+    <ColorPicker label={closed ? t("Fill") : t("Stroke")} category={closed ? 'fill' : 'border'}
       value={closed ? shape.fill : shape.stroke} emptyOutline disabled={shape.locked}
       onChange={color => onUpdate(closed ? { fill: color } : { stroke: color })} />
     {!closed && <div className="relative">
-      <button type="button" title="Line style" aria-expanded={options} disabled={shape.locked} className={inkButton}
+      <button type="button" title={t("Line style")} aria-expanded={options} disabled={shape.locked} className={inkButton}
         onClick={() => setOptions(!options)}><LineSample style={shape.borderStyle || 'solid'} /></button>
       {options && <ScreenOverlay anchorStyle={{ left: '50%', top: '100%' }} placement="below" gap={6} onClose={() => setOptions(false)}>
         <DrawingOptions width={shape.strokeWidth} style={shape.borderStyle || 'solid'}
@@ -914,9 +915,9 @@ export function ShapeFloatingBar({ shape, onUpdate, onAddComment }: ShapeBarProp
       </ScreenOverlay>}
     </div>}
     {DIVIDER}
-    <button type="button" title={shape.locked ? 'Unlock' : 'Lock'} aria-pressed={!!shape.locked} className={inkButton}
+    <button type="button" title={shape.locked ? t("Unlock") : t("Lock")} aria-pressed={!!shape.locked} className={inkButton}
       onClick={() => onUpdate({ locked: !shape.locked })}><Lock size={15} /></button>
     {DIVIDER}
-    <button type="button" title="Comment" className={inkButton} onClick={onAddComment}><CommentBubbleIcon /></button>
+    <button type="button" title={t("Comment")} className={inkButton} onClick={onAddComment}><CommentBubbleIcon /></button>
   </div>;
 }

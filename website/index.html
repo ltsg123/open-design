@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Edit HTML on a visual canvas alongside Codex. Move elements, pin comments, and keep refining the same design.">
+  <title>Open Design — An editable HTML canvas for Codex</title>
+  <link rel="icon" href="../plugin/assets/logo.svg">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+      <symbol id="wave" viewBox="0 0 58 34">
+        <g fill="none" stroke="currentColor" stroke-width="2.3">
+          <ellipse cx="12" cy="17" rx="6.8" ry="16" transform="rotate(32 12 17)"/>
+          <ellipse cx="17.5" cy="17" rx="6.8" ry="16" transform="rotate(32 17.5 17)"/>
+          <ellipse cx="23" cy="17" rx="6.8" ry="16" transform="rotate(32 23 17)"/>
+          <ellipse cx="28.5" cy="17" rx="6.8" ry="16" transform="rotate(32 28.5 17)"/>
+          <ellipse cx="34" cy="17" rx="6.8" ry="16" transform="rotate(32 34 17)"/>
+          <ellipse cx="39.5" cy="17" rx="6.8" ry="16" transform="rotate(32 39.5 17)"/>
+          <ellipse cx="45" cy="17" rx="6.8" ry="16" transform="rotate(32 45 17)"/>
+        </g>
+      </symbol>
+      <symbol id="spark" viewBox="0 0 40 40">
+        <path d="M20 0v40M0 20h40M6 6l28 28M6 34 34 6M12 2l16 36M2 12l36 16M2 28l36-16M12 38 28 2" stroke="currentColor" stroke-width="4"/>
+      </symbol>
+      <symbol id="copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16H3V5a2 2 0 0 1 2-2h11"/>
+      </symbol>
+    </defs>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="#"><img src="../plugin/assets/logo.svg" width="45" height="45" alt="">Open Design</a>
+    <nav aria-label="Main navigation">
+      <a href="#workflow">Workflow</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/ltsg123/open-design">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+    </nav>
+  </header>
+  <main id="main" class="wrap">
+    <section class="hero" aria-labelledby="headline">
+      <div class="intro">
+        <div class="eyebrow"><span class="signal"></span> Open-source plugin</div>
+        <h1 id="headline">Design with<br><em>Codex.</em></h1>
+        <p>Open your HTML on a canvas beside the chat. Move a headline, pin a comment, and ask Codex to keep working from your edits.</p>
+        <div class="actions">
+          <a class="primary" href="#install">Get Open Design <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7"/></svg></a>
+          <button class="watch" aria-haspopup="dialog" aria-controls="demo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8Z" fill="currentColor"/></svg>
+            Watch demo <small>0:24</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="canvas" role="group" aria-label="Interactive sample, FLUX festival">
+        <div class="canvas-head">
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM8 4v16M8 11h13"/></svg> Sample canvas</span>
+          <button id="reset" title="Reset poster" aria-label="Reset poster">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.3 8.3 0 1 1 1.7 8M4 4v6h6"/></svg>
+          </button>
+        </div>
+        <div class="art">
+          <div class="poster">
+            <svg viewBox="0 0 510 628" aria-hidden="true" class="visual">
+              <use href="#wave" x="24" y="17" width="58" height="34"/>
+              <text x="93" y="40" font-size="15" font-weight="700">Sound &amp; Light Festival</text>
+              <text x="486" y="42" font-size="23" text-anchor="end">Berlin ’27</text>
+              <text id="title-text" x="30" y="196" font-size="160" letter-spacing="-7" font-weight="900" textLength="375" lengthAdjust="spacingAndGlyphs">FLUX</text>
+              <image href="assets/flux.webp" x="61" y="163" width="389" height="420"/>
+              <use href="#spark" x="444" y="226" width="42" height="42"/>
+              <text transform="translate(34 520) rotate(-90)" font-size="13" letter-spacing="2">52°31′ N &#160; 13°24′ E</text>
+              <text x="24" y="606" font-size="35" font-weight="750" letter-spacing="-2">18—20 JUN</text>
+              <text x="486" y="586" font-size="20" font-weight="700" text-anchor="end">Halle 08<tspan x="486" dy="20">Berlin, DE</tspan></text>
+            </svg>
+            <div id="drag" role="slider" tabindex="0" aria-label="FLUX headline horizontal position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10">
+              <i></i><i></i><i></i><i></i>
+              <span class="pointer" aria-hidden="true">
+                <svg viewBox="0 0 28 30"><path d="M3 3 25 16 14 18 9 27Z" stroke="white" fill="currentColor" stroke-linejoin="round" stroke-width="2"/></svg>
+                <span>Drag me</span>
+              </span>
+            </div>
+          </div>
+          <svg class="pass visual" viewBox="0 0 400 628" role="img" aria-label="Lime FLUX festival pass with a close-up of the chrome sculpture">
+            <defs>
+              <clipPath id="photo"><rect y="224" width="400" height="187"/></clipPath>
+              <pattern id="barcode" width="61" height="48" patternUnits="userSpaceOnUse">
+                <path d="M0 0h4v48H0zm6 0h2v48H6zm6 0h8v48h-8zm11 0h4v48h-4zm6 0h2v48h-2zm6 0h6v48h-6zm9 0h3v48h-3zm7 0h7v48h-7z"/>
+              </pattern>
+            </defs>
+            <use href="#wave" x="24" y="20" width="49" height="34"/>
+            <text x="80" y="45" font-size="23" font-weight="900" letter-spacing="-1">FLUX</text>
+            <text x="376" y="42" class="mono" font-size="15" text-anchor="end">NO. 00427</text>
+            <text x="18" y="135" font-size="79" font-weight="800" letter-spacing="-4">Festival<tspan x="18" dy="65">Pass</tspan></text>
+            <path d="M319 176h54m-22-22 22 22-22 22" stroke="currentColor" stroke-width="7" fill="none"/>
+            <g clip-path="url(#photo)">
+              <rect y="224" width="400" height="187"/>
+              <image href="assets/pass.webp" x="22" y="78" width="520" height="496"/>
+            </g>
+            <text x="22" y="374" fill="white" font-size="13" class="mono">ALL<tspan x="22" dy="16">STAGES</tspan></text>
+            <g class="mono" font-size="15"><text x="24" y="449">VALID</text><text x="229" y="449">GATE</text><text x="334" y="449">ZONE</text></g>
+            <g font-size="24" font-weight="700" letter-spacing="-1"><text x="24" y="477">18–20 Jun ’27</text><text x="229" y="477">02</text><text x="334" y="477">GA</text></g>
+            <path d="M0 508h400" stroke="currentColor" stroke-width="1.8" stroke-dasharray="7 5"/>
+            <circle cy="508" r="14" fill="var(--paper)"/><circle cx="400" cy="508" r="14" fill="var(--paper)"/>
+            <rect fill="url(#barcode)" x="24" y="536" width="246" height="48"/>
+            <text x="24" y="607" class="mono" font-size="14" letter-spacing="6">FLX — 27 — 00427</text>
+            <use href="#spark" x="332" y="548" width="44" height="44"/>
+          </svg>
+        </div>
+        <div class="palette" role="group" aria-label="Poster background">
+          <span>Background</span>
+          <button data-color="#223bff" aria-label="Electric blue" aria-pressed="true" style="--color:#223bff"></button>
+          <button data-color="#ff4821" aria-label="Bright orange" aria-pressed="false" style="--color:#ff4821"></button>
+          <button data-color="#15141b" aria-label="Black" aria-pressed="false" style="--color:#15141b"></button>
+        </div>
+      </div>
+    </section>
+    <section id="workflow" class="steps" aria-label="Workflow">
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="13" height="20" rx="2"/><rect x="20" y="10" width="9" height="15" rx="2"/></svg>
+        <h2>Bring your own HTML</h2>
+        <p>Start with an existing page or ask Codex for a fresh design. Compare versions side by side.</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 24H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H16l-8 5v-5Z"/><path d="M10 12h12M10 17h7"/></svg>
+        <h2>Point to the change</h2>
+        <p>Drag an element into place. Select another, leave a comment and ask Codex to apply it.</p>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v17m-7-7 7 7 7-7M4 20v6q0 2 2 2h20q2 0 2-2v-6"/></svg>
+        <h2>Take the files with you</h2>
+        <p>Keep projects on your machine. Export HTML, a PNG, a PDF or the whole project as a ZIP.</p>
+      </article>
+    </section>
+    <section id="install" aria-labelledby="install-title">
+      <div class="install-copy">
+        <div class="eyebrow"><span class="signal"></span> Installation</div>
+        <h2 id="install-title">Add Open Design <br>to Codex.</h2>
+        <p>Choose one installation method. Restart Codex, open a new chat and say “Open Design, show me this HTML.”</p>
+        <a href="https://github.com/ltsg123/open-design/blob/main/docs/cli.md#update">Updating an existing install <svg aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
+      <div class="methods">
+        <div class="tabs" role="tablist" aria-label="Installation method">
+          <button id="prompt-tab" role="tab" aria-controls="prompt" aria-selected="true">Ask Codex</button>
+          <button id="cli-tab" role="tab" aria-controls="cli" aria-selected="false" tabindex="-1">CLI</button>
+          <button id="zip-tab" role="tab" aria-controls="zip" aria-selected="false" tabindex="-1">ZIP</button>
+        </div>
+        <div role="tabpanel" id="prompt" aria-labelledby="prompt-tab">
+          <p id="prompt-text">Install Open Design from ltsg123/open-design on GitHub using docs/cli.md. If it’s already installed, use the same method to update it. Preserve my artwork and settings. Ask before changing conflicting plugins or custom configurations.</p>
+          <button class="copy" data-copy="prompt-text"><svg aria-hidden="true"><use href="#copy"/></svg>Copy prompt</button>
+        </div>
+        <div role="tabpanel" id="cli" aria-labelledby="cli-tab" hidden>
+          <p>Run both commands in your terminal for a new installation.</p>
+          <pre id="cli-text">codex plugin marketplace add ltsg123/open-design --ref marketplace
+codex plugin add design-canvas@design-canvas</pre>
+          <button class="copy" data-copy="cli-text"><svg aria-hidden="true"><use href="#copy"/></svg>Copy commands</button>
+        </div>
+        <div role="tabpanel" id="zip" aria-labelledby="zip-tab" hidden>
+          <p>Use Node.js 20 or later. Extract the ZIP, then run this command in the extracted folder.</p>
+          <pre>node install-codex.mjs</pre>
+          <a class="copy" href="https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip">Download stable ZIP <svg aria-hidden="true"><use href="#external"/></svg></a>
+        </div>
+        <span id="status" role="status"></span>
+      </div>
+      <p class="version-note">This local preview accompanies Open Design 1.4.0. Public installs use the latest published release. The new language switcher is available in the preview build.</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>Open Design &nbsp; / &nbsp; MIT license</span>
+    <nav aria-label="Resources">
+      <a href="https://github.com/ltsg123/open-design/blob/main/docs/cli.md#install">CLI guide</a>
+      <a href="https://github.com/ltsg123/open-design/blob/main/docs/privacy.md">Privacy</a>
+      <a href="https://github.com/ltsg123/open-design/blob/main/docs/support.md">Support</a>
+      <a href="https://github.com/ltsg123/open-design">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+    </nav>
+  </footer>
+  <dialog id="demo" aria-labelledby="video-title">
+    <div class="demo-bar"><strong id="video-title">Open Design in Codex</strong><button id="close" aria-label="Close demo" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></div>
+    <video controls muted playsinline preload="none" aria-describedby="video-caption" width="1600" height="940" src="../docs/open-design.mp4"></video>
+    <p id="video-caption">The title is moved by hand. A comment turns the poster orange, keeping the new title position and the pass intact. Recorded on a live canvas with scripted chat, translated labels and prepared artwork.</p>
+  </dialog>
+</body>
+</html>

@@ -27,20 +27,20 @@ export async function testElements({ open, data, ui }) {
   const { field, compact, color, choose } = ui;
   const checkColor = (prop, value) => waitFor(`window.info?.styles.${prop}.toUpperCase()==='${value}'`);
   const comment = async () => {
-    await click(bar('添加批注'));
-    await click(q('button[aria-label="取消批注"]'));
-    await waitFor(`!${q('textarea[placeholder="写下批注…"]')}`);
+    await click(bar('Add comment'));
+    await click(q('button[aria-label="Cancel comment"]'));
+    await waitFor(`!${q('textarea[placeholder="Add a comment…"]')}`);
   };
   const lock = async () => {
-    await click(bar('锁定'));
+    await click(bar('Lock'));
     await waitFor('window.info.locked');
-    await click(bar('解锁'));
+    await click(bar('Unlock'));
     await waitFor('!window.info.locked');
   };
   await click(title('Tweaks · Styles'));
   await click(q('[role=switch][aria-label=Wide]'));
   await replace(q('input[aria-label=Name]'),'New');
-  await replace(q('input[aria-label=Space数值]'),'16');
+  await replace(q('input[aria-label="Space value"]'),'16');
   await saved(project.read,p=>p.artboards[0].tweaks.space===16);
   await click(q('input[aria-label=Space]'));
   await saved(project.read,p=>p.artboards[0].tweaks.space===10);
@@ -58,15 +58,15 @@ export async function testElements({ open, data, ui }) {
   await click(title('Pick color from screen'));
   await click(q('button[aria-label=Close]'));
   await saved(project.read,p=>p.artboards[0].tweaks.wide && p.artboards[0].tweaks.name==='New' && p.artboards[0].html.includes('#339955'));
-  await click(title('收起检视器'));
+  await click(title('Collapse inspector'));
   console.log('PASS live Tweaks: boolean, text, theme swatch, custom color and simulated eyedropper');
 
   const heading = () => point(frame(ab.id), .38, .22);
   await press(await heading());
   await waitFor("window.info?.selector === '#heading'");
-  await color(bar('文字颜色'),'#112233');
+  await color(bar('Text color'),'#112233');
   await checkColor('color','#112233');
-  await click(q('button[aria-label^="文字样式:"]'));
+  await click(q('button[aria-label^="Text style:"]'));
   await replace(q('input[aria-label="Search styles"]'),'Georgia');
   await click(q('[role=dialog] button[aria-pressed=false]'));
   await click(button('Custom'));
@@ -84,26 +84,26 @@ export async function testElements({ open, data, ui }) {
     await style(prop,expected);
   }
   await escape();
-  await click(bar('粗体'));
+  await click(bar('Bold'));
   await style('fontWeight','700');
-  await click(bar('斜体'));
+  await click(bar('Italic'));
   await style('fontStyle','italic');
-  await click(bar('下划线'));
+  await click(bar('Underline'));
   await waitFor("window.info.styles.textDecoration.includes('underline')");
-  await click(bar('链接目标'));
+  await click(bar('Link target'));
   await choose(q('.canvas-screen-overlay select'),ab.id);
   await waitFor(`window.info.linkTarget === '${ab.id}'`);
-  await click(bar('链接目标'));
+  await click(bar('Link target'));
   await replace(q('input[placeholder="https://..."]'),'https://example.invalid/');
-  await click(button('应用'));
+  await click(button('Apply'));
   await waitFor("window.info.href === 'https://example.invalid/'");
-  await click(bar('列表样式'));
+  await click(bar('List style'));
   for (const [label,kind] of [['Bulleted list','disc'],['Numbered list','decimal'],['None','none']]) {
     await click(title(label));
     await style('listStyleType',kind);
   }
   await escape();
-  await click(bar('文本对齐'));
+  await click(bar('Text alignment'));
   for (const value of ['Center','Right','Justify','Left']) {
     await click(title(value));
     await style('textAlign',value.toLowerCase());
@@ -139,24 +139,24 @@ export async function testElements({ open, data, ui }) {
   await click(button('Code','aside'));
   await click(button('<h1>','aside'));
   await replace(q('aside textarea'),'<h1 id="heading">New heading</h1>');
-  await click(button('应用元素代码修改 (⌘S)'));
+  await click(button('Apply code changes (⌘S)'));
   await saved(project.read,p=>p.artboards[0].html.includes('New heading'));
-  await click(button('整稿','aside'));
+  await click(button('Full page','aside'));
   await waitFor(`${q('aside textarea')}.value.includes('<main')`);
   await click(button('Properties','aside'));
-  await click(button('父级'));
+  await click(button('Parent'));
   await waitFor("window.info?.selector === '#card'");
-  await click(title('收起检视器'));
+  await click(title('Collapse inspector'));
   console.log('PASS element text styles, font/weight, emphasis, hyperlinks, lists, alignment, lock, code scope, apply and parent');
 
-  await color(bar('填充背景色'),'#113366');
+  await color(bar('Fill color'),'#113366');
   await checkColor('backgroundColor','#113366');
-  await click(bar('边框粗细与颜色'));
+  await click(bar('Border width and color'));
   await replace(q('.canvas-screen-overlay input[type=number]'),'3');
   await style('borderWidth','3px');
-  await color(title('边框颜色'),'#335577');
+  await color(title('Border color'),'#335577');
   await checkColor('borderColor','#335577');
-  for (const [name,prop,value] of [['圆角','borderRadius','24px'],['内边距','paddingTop','32px']]) {
+  for (const [name,prop,value] of [['Corner radius','borderRadius','24px'],['Padding','paddingTop','32px']]) {
     await click(bar(name));
     await click(q('.canvas-screen-overlay input[type=range]'));
     await style(prop,value);
@@ -179,27 +179,27 @@ export async function testElements({ open, data, ui }) {
   }
   await replace(field('Padding'),'18');
   await style('paddingLeft','18px');
-  await click(title('四边独立内边距'));
+  await click(title('Set padding for each side'));
   for (const [i,side] of ['Top','Right','Bottom','Left'].entries()) {
     await replace(compact(side[0]), String(i+10));
     await style('padding' + side, (i+10)+'px');
   }
   await color(q('aside button[title=Fill]'),'#335577');
   await checkColor('backgroundColor','#335577');
-  await click(title('清除填充'));
+  await click(title('Clear fill'));
   await style('backgroundColor','#00000000');
   await click(field('Opacity'));
   await waitFor('Math.abs(Number(window.info.styles.opacity)-.5) < .02');
   await replace(field('Radius'),'14');
   await style('borderRadius','14px');
-  await click(q('aside button[title=虚线]'));
+  await click(q('aside button[title="Dashed"]'));
   await style('borderStyle','dashed');
   await replace(q('aside input[aria-label="Border width"]'),'4');
   await style('borderWidth','4px');
   await color(q('aside button[title=Stroke]'),'#222255');
   await checkColor('borderColor','#222255');
-  await click(q('button[aria-label="切换效果"]'));
-  await waitFor(`${q('button[aria-label="切换效果"]')}.ariaExpanded==='true'`);
+  await click(q('button[aria-label="Toggle effects"]'));
+  await waitFor(`${q('button[aria-label="Toggle effects"]')}.ariaExpanded==='true'`);
   await choose(field('Shadow','select'),'soft');
   await waitFor("window.info.styles.boxShadow.includes('16px')");
   await click(button('Advanced','aside'));
@@ -207,9 +207,9 @@ export async function testElements({ open, data, ui }) {
   await waitFor("window.info.className==='demo-card'");
   await replace(q('input[placeholder=cssProp]'),'opacity');
   await replace(q('input[placeholder=value]'),'0.75');
-  await click(title('应用样式'));
+  await click(title('Apply style'));
   await saved(project.read,p=>p.artboards[0].html.includes('opacity: 0.75'));
-  await click(title('收起检视器'));
+  await click(title('Collapse inspector'));
   console.log('PASS container toolbar and inspector: border, radius, padding, lock, layout, fill, effects and applied CSS');
 
   // A non-overlay scrollbar can occupy part of the 620px artboard on Linux.

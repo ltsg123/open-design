@@ -46,7 +46,7 @@ export async function testPrototypeReset(browser) {
     await click(resetSpacing);
     await browser.waitFor(`(${spacing}).value === '1.1' && !(${resetSpacing})`);
     assert.equal(await browser.evaluate(`${canvas}.querySelector('input[type=range][aria-label=Corners]').value`), '16');
-    await click(`${canvas}.querySelector('button[title="收起检视器"]')`);
+    await click(`${canvas}.querySelector('button[title="Collapse inspector"]')`);
     for (const mode of ['Play on canvas', 'Play full screen']) {
       await click(button('PLAY'));
       await click(button(mode));
@@ -54,7 +54,7 @@ export async function testPrototypeReset(browser) {
       const rect = await browser.frameBounds(frame);
       await press(rect.x + rect.width / 2, rect.y + Math.min(120, rect.height / 2));
       await browser.waitFor("window.booking.at(-1) === 'booked'");
-      const reset = mode === 'Play on canvas' ? '重置原型状态 · Reservation' : '重置原型状态';
+      const reset = mode === 'Play on canvas' ? 'Reset prototype · Reservation' : 'Reset prototype';
       await click(`${canvas}.querySelector('button[title="${reset}"]')`);
       await browser.waitFor("window.booking.at(-1) === 'initial'");
       assert.ok(await browser.evaluate(`${frame}.srcdoc.includes('Edited reservation')`));

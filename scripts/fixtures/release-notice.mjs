@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { withEmbeddedHost } from './embedded-host.mjs';
 
-const selector = 'a[aria-label^="查看更新"]';
+const selector = 'a[aria-label^="View update"]';
 const releaseHome = 'https://github.com/ltsg123/open-design/releases/latest';
 const narrow = { width: 360, height: 640, deviceScaleFactor: 1, mobile: false };
 
@@ -57,7 +57,7 @@ export async function testReleaseNoticeHost(browser) {
       await browser.evaluate("window.fixture.open('default-board')");
       await browser.waitFor('window.fixture.updateChecks > 0');
       await browser.waitFor(query.includes('empty')
-        ? `${doc}.body.innerText.includes('还没有画布')`
+        ? `${doc}.body.innerText.includes('No canvas yet')`
         : `${doc}.title === 'default-board · Open Design'`);
     }
     async function returnLater(status, minutes) {
@@ -75,7 +75,7 @@ export async function testReleaseNoticeHost(browser) {
         await open('release=' + status);
         assert.equal(await browser.evaluate(`Boolean(${link})`), false);
         // The editor stays usable when checking the feed fails.
-        await browser.evaluate(`${doc}.querySelector('button[title="反馈问题"]').click()`);
+        await browser.evaluate(`${doc}.querySelector('button[title="Send feedback"]').click()`);
         await browser.waitFor(`Boolean(${doc}.querySelector('dialog[open]'))`);
         if (status === 'offline') {
           await returnLater('new', 5);
@@ -94,20 +94,23 @@ export async function testReleaseNoticeHost(browser) {
       await returnLater('current', 6 * 60);
       await browser.waitFor(`!${link}`);
       await open('release=current&plugin');
-      const pluginNotice = `Array.from(${doc}.querySelectorAll('button')).find(b => b.textContent.includes('有新版'))`;
+      const pluginNotice = `Array.from(${doc}.querySelectorAll('button')).find(b => b.textContent.includes('New version'))`;
       assert.equal(await browser.evaluate(`Boolean(${pluginNotice})`), false);
       await returnLater('new', 6 * 60);
       await browser.waitFor(`${pluginNotice}?.textContent.includes('99.0.0')`);
       await browser.evaluate(`(${pluginNotice}).click()`);
-      await browser.waitFor(`${doc}.querySelector('dialog[open]')?.textContent.includes('更新 Open Design 插件市场')`);
+      await browser.waitFor(`${doc}.querySelector('dialog[open]')?.textContent.includes('Update the Open Design plugin marketplace')`);
       assert.deepEqual(await browser.evaluate('window.fixture.installRequests'), []);
+      await browser.send('Emulation.setDeviceMetricsOverride', { ...narrow, width: 320 });
       await open('release=new&managed&retry');
-      const update = `Array.from(${doc}.querySelectorAll('button')).find(button => button.title === '更新到 Open Design 99.0.0')`;
+      const update = `Array.from(${doc}.querySelectorAll('button')).find(button => button.title === 'Update to Open Design 99.0.0')`;
       await browser.waitFor(`Boolean(${update})`);
       await browser.evaluate(`(${update}).click()`);
-      await browser.waitFor(`${doc}.querySelector('dialog[open] [role="alert"]')?.textContent === '更新签名校验失败。'`);
-      await browser.evaluate(`Array.from(${doc}.querySelectorAll('dialog[open] button')).find(b => b.textContent === '重试更新').click()`);
-      await browser.waitFor(`Array.from(${doc}.querySelectorAll('button:disabled')).some(b => b.textContent === '重启 Codex 生效')`);
+      await browser.waitFor(`${doc}.querySelector('dialog[open] [role="alert"]')?.textContent === 'Update signature verification failed.'`);
+      await browser.evaluate(`Array.from(${doc}.querySelectorAll('dialog[open] button')).find(b => b.textContent === 'Retry update').click()`);
+      await browser.waitFor(`Array.from(${doc}.querySelectorAll('button:disabled')).some(b => b.textContent === 'Restart Codex')`);
+      assert.ok(await browser.evaluate(`${doc}.querySelector('header button span').getBoundingClientRect().width > 16`),
+        'project name stays visible next to the restart notice at 320px');
       assert.deepEqual(await browser.evaluate('window.fixture.installRequests'), [{ version: '99.0.0' }, { version: '99.0.0' }]);
       assert.deepEqual(await browser.evaluate('window.fixture.links'), []);
       await open('release=new&empty');

@@ -47,7 +47,7 @@ try {
   const project=await id();
   const left=async ()=>(await record(project)).pages[0].artboards[0].x;
   const start=await left();
-  await drag(await innerPoint('button[title="双击重命名画板"]'),37,16);
+  await drag(await innerPoint('button[title="Double-click to rename artboard"]'),37,16);
   await saved(left,x=>x>start+25);
   assert.equal((await record(initial)).pages[0].artboards[0].x,start);
   console.log('PASS lab: cold creation, first drag persisted and previous project retained');
@@ -71,21 +71,21 @@ try {
       async writeText(value){ w.svg=value }
     }});
   })()`);
-  await evaluate(`${inner('button[title="分享与导出"]')}.click()`);
-  const address=inner('[aria-label="发布地址"]');
-  await waitFor(`${address}?.value==='' && ${doc}.body.innerText.includes('本机模拟发布')`);
-  assert.ok(!await evaluate(`!!${inner('[aria-label="发布令牌"]')}`));
+  await evaluate(`${inner('button[title="Share and export"]')}.click()`);
+  const address=inner('[aria-label="Publishing endpoint"]');
+  await waitFor(`${address}?.value==='' && ${doc}.body.innerText.includes('Local preview')`);
+  assert.ok(!await evaluate(`!!${inner('[aria-label="Publishing token"]')}`));
   await evaluate(`${address}.focus()`);
   const example='https://preview.example.com/share';
   await send('Input.insertText',{text:example});
-  await evaluate(`Array.from(${doc}.querySelectorAll('[role=dialog] button')).find(b=>b.textContent==='保存地址').click()`);
+  await evaluate(`Array.from(${doc}.querySelectorAll('[role=dialog] button')).find(b=>b.textContent==='Save endpoint').click()`);
   assert.deepEqual(await readdir(join(root,'previews')),[]);
-  await evaluate(`Array.from(${doc}.querySelectorAll('[role=dialog] button')).find(b=>b.textContent.includes('生成并复制本机链接')).click()`);
-  const preview=await waitFor(`${inner('[aria-label="本机链接"]')}?.value`);
+  await evaluate(`Array.from(${doc}.querySelectorAll('[role=dialog] button')).find(b=>b.textContent.includes('Create and copy local link')).click()`);
+  const preview=await waitFor(`${inner('[aria-label="Local link"]')}?.value`);
   assert.equal(new URL(preview).origin,url);
   assert.match(new URL(preview).pathname,/^\/preview\/[a-f0-9]{32}$/);
   assert.match(await (await fetch(preview)).text(),/sandbox="allow-scripts"/);
-  await evaluate(`${inner('button[aria-label="关闭分享"]')}.click()`);
+  await evaluate(`${inner('button[aria-label="Close sharing"]')}.click()`);
   console.log('PASS lab: custom publication stays local and never asks for credentials');
   const copySvg=async (p,expected)=>{
     await evaluate(`${app}.svg=''`);
@@ -95,7 +95,7 @@ try {
     await evaluate(`(${item}).scrollIntoView({block:'nearest'})`);
     const base=await ui.rect(frame), box=await ui.rect(item);
     await press({x:base.x+box.x+box.width/2,y:base.y+box.y+box.height/2});
-    await waitFor(`${app}.svg || ${app}.exports || ${doc}.body.innerText.includes('无法转换为矢量图')`);
+    await waitFor(`${app}.svg || ${app}.exports || ${doc}.body.innerText.includes('Cannot convert')`);
     assert.equal(await evaluate(`${app}.exports`),0,'Copy as SVG should not start headless Chrome');
     assert.match(await evaluate(`${app}.svg`),expected);
     assert.equal(await evaluate(`new DOMParser().parseFromString(${app}.svg,'image/svg+xml').documentElement.localName`),'svg');
@@ -106,9 +106,9 @@ try {
   await drag(heading,17,8);
   await waitFor(`${app}.labContext().actions.includes('修改画板元素')`);
   await copySvg({x:heading.x+17,y:heading.y+8},/>Setouchi<\/text>/);
-  await copySvg(await innerPoint('button[title="双击重命名画板"]'),/width="420" height="536"/);
+  await copySvg(await innerPoint('button[title="Double-click to rename artboard"]'),/width="420" height="536"/);
   const second = (await record(project)).pages[0].artboards[1].id;
-  const ticket = `[data-canvas-object="${second}"] button[title="双击重命名画板"]`;
+  const ticket = `[data-canvas-object="${second}"] button[title="Double-click to rename artboard"]`;
   await evaluate(`${app}.textOnly=true`);
   await copySvg(await innerPoint(ticket),/spreadMethod="repeat"/);
   console.log('PASS lab: copy illustration, moved text, poster and striped ticket as SVG without an external browser');
@@ -128,11 +128,11 @@ try {
   } finally {await peer.close();}
   await click(title('390 像素窄屏'));
   await waitFor(`${frame}.clientWidth===390`);
-  await evaluate(`${inner('button[title="分享与导出"]')}.click()`);
+  await evaluate(`${inner('button[title="Share and export"]')}.click()`);
   await waitFor(`${address}?.value==='${example}'`);
-  const popover=inner('[role="dialog"][aria-label="分享与导出"]');
+  const popover=inner('[role="dialog"][aria-label="Share and export"]');
   assert.ok(await evaluate(`${popover}.scrollWidth <= ${popover}.clientWidth`));
-  await evaluate(`${inner('button[aria-label="关闭分享"]')}.click()`);
+  await evaluate(`${inner('button[aria-label="Close sharing"]')}.click()`);
   await click(title('桌面宽度'));
   await waitFor(`${frame}.clientWidth>900`);
   await click(button('图形与组合'));
@@ -142,12 +142,12 @@ try {
   await click(button('组件编辑'));
   await count(1);
   const player=await id();
-  await evaluate(`${inner('button[title="分享与导出"]')}.click()`);
+  await evaluate(`${inner('button[title="Share and export"]')}.click()`);
   await waitFor(`${address}?.value===''`);
-  await evaluate(`${inner('button[aria-label="关闭分享"]')}.click()`);
+  await evaluate(`${inner('button[aria-label="Close sharing"]')}.click()`);
   console.log('PASS lab: saved address survives rejoin in a narrow view and stays isolated by project');
   await click(q('.tasks label'));
-  await press(await innerPoint('button[title="反馈问题"]'));
+  await press(await innerPoint('button[title="Send feedback"]'));
   await waitFor(`!!${q('dialog[open] #summary')}`);
   console.log('PASS lab: rejoin, peer insert, width switch, native layers, blank canvas and canvas feedback button');
   await click(q('#summary'));await type('测试问题abc');

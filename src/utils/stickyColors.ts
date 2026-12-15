@@ -2,7 +2,7 @@ import type { StickyColor } from '../types/design';
 
 interface StickySwatch {
   id: StickyColor;
-  label: string;
+  label: keyof typeof import('../messages').zhCN;
   fill: string;
   ink: string;
 }

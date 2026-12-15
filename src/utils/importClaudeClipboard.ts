@@ -1,3 +1,4 @@
+import { getLanguage, t } from '../i18n';
 import type { CanvasClip, CopiedObject } from './canvasClipboard';
 import type { StickyColor } from '../types/design';
 
@@ -82,14 +83,14 @@ export function importClaudeClipboard(html: string, cleanArtboard: (source: stri
   }
   const imported = items.length;
   const skipped = artboards.length - imported;
-  if (skipped) notices.add(`跳过 ${skipped} 张无可用静态内容的画板`);
+  if (skipped) notices.add(t("Skipped {0} artboards without static content", skipped));
   for (const entry of annotations) {
     if (!record(entry) || !record(entry.spec)) continue;
     const item = annotation(entry);
     if (item) push(item, size(entry.spec.w, 240), size(entry.spec.h, item.kind === 'sticky' ? 100 : 24));
   }
   if (!items.length && !notices.size) return null;
-  const importNotice = notices.size ? `已导入 ${imported}/${artboards.length} 张画板。${[...notices].join('，')}。` : undefined;
+  const importNotice = notices.size ? t("Imported {0} of {1} artboards. {2}.", imported, artboards.length, [...notices].join(getLanguage() === 'en' ? ', ' : '，')) : undefined;
   const center = items.length ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : { x: 0, y: 0 };
   return { kind: 'objects', items, center, importNotice };
 }

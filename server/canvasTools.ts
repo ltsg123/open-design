@@ -346,7 +346,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'app_save_feedback',
     description: 'App-only: save a user-written Markdown feedback file in Downloads.',
-    inputSchema: { type: 'object', properties: { details: { type: 'string', maxLength: 8192 } }, required: ['details'] },
+    inputSchema: { type: 'object', properties: { details: { type: 'string', maxLength: 8192 }, language: { type: 'string', enum: ['en', 'zh-CN'] } }, required: ['details'] },
     _meta: APP_ONLY,
   },
   {
@@ -572,7 +572,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
     case 'open_design_canvas': {
       let proj = explicitId || ctx.conversation ? resolveProject(ctx, explicitId) : null;
       if (explicitId && !proj) return fail(`Canvas "${explicitId}" not found. Call list_design_projects.`);
-      if (!proj) proj = ctx.store.createIfAbsent(newProject(ctx.state.initialProjectId(ctx.conversation), '新设计画布'));
+      if (!proj) proj = ctx.store.createIfAbsent(newProject(ctx.state.initialProjectId(ctx.conversation), 'Untitled canvas'));
       ctx.state.bindProject(ctx.conversation, proj.id);
       const focusArtboardId = str(args.focusArtboardId) || proj.artboards[0]?.id;
       const activity = ctx.state.recordActivity(proj.id, focusArtboardId);
@@ -614,7 +614,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const requestedId = explicitId ? safeId(explicitId) : undefined;
       let proj = requestedId ? ctx.store.readBoard(requestedId) : resolveProject(ctx, undefined);
       if (!proj) {
-        proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || '新设计画布');
+        proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || 'Untitled canvas');
       }
 
       const stamp = Date.now();
@@ -743,7 +743,8 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       // ordinary edits and on user-authored artboards, even when the agent omits their CSS block.
       const needsBlock = html !== undefined && !EDITMODE_REGEX.test(html);
       const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) &&
-        ab.originalHtml === buildStarterArtboardHtml('Main');
+        // Versions through 1.3.13 marked the English starter as zh-CN.
+        ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml('Main');
       const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
       const values: TweakValues = replacingSample || parsed.controls
         ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
@@ -933,7 +934,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
 
     case 'app_create_project': {
       const stamp = Date.now();
-      const title = str(args.title) || '新设计画布';
+      const title = str(args.title) || 'Untitled canvas';
       const html = buildStarterArtboardHtml('Main');
       const values = resolveTweakValues(STARTER_TWEAK_CONTROLS, {});
       const proj: DesignProject = {
@@ -1041,7 +1042,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
     case 'app_save_feedback': {
       if (typeof args.details !== 'string' || !args.details.trim() || args.details.length > 8192) return fail('反馈内容须在 1 到 8192 字以内');
       try {
-        return ok('Saved feedback file', saveFeedbackToDisk(args.details));
+        return ok('Saved feedback file', saveFeedbackToDisk(args.details, args.language === 'zh-CN' ? 'zh-CN' : 'en'));
       } catch (error) {
         return fail(error instanceof Error ? error.message : '反馈文件保存失败');
       }

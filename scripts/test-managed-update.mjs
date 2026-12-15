@@ -127,17 +127,17 @@ try {
   await release(nextServer, privateKey, true);
   assert.match((await update()).content[0].text, /安装包校验失败/);
   await release(Buffer.from('throw Error("startup error")'));
-  assert.match((await update()).content[0].text, /启动失败/);
+  assert.match((await update()).content[0].text, /启动失败|updated canvas failed to start/);
   assert.deepEqual(await fs.readdir(path.join(base, 'versions')), [current]);
   await release(nextServer);
   if (chromeExecutable) {
     const opened = await tool(client, 'open_design_canvas', { projectId: project.id });
     page = await openChromePage(chromeExecutable, path.join(temp, 'chrome'));
     await page.send('Page.navigate', { url: opened._meta.browserUrl });
-    const button = "Array.from(document.querySelectorAll('button')).find(node => node.textContent.trim() === '立即更新')";
+    const button = "Array.from(document.querySelectorAll('button')).find(node => node.textContent.trim() === 'Update now')";
     await page.waitFor('Boolean(' + button + ')');
     await page.evaluate(button + '.click()');
-    await page.waitFor("document.body.textContent.includes('重启 Codex 生效')");
+    await page.waitFor("document.body.textContent.includes('Restart Codex')");
     console.log('PASS browser clicked update and showed restart feedback');
   }
   // Remove the portal payload after preparation. Repeat requests must complete from the verified local version.
@@ -150,7 +150,7 @@ try {
   if (page) {
     await page.evaluate('window.beforeUpdateReload = true');
     await page.send('Page.reload');
-    await page.waitFor("!window.beforeUpdateReload && document.readyState === 'complete' && Array.from(document.querySelectorAll('button')).some(button => button.disabled && button.textContent.includes('重启 Codex 生效'))");
+    await page.waitFor("!window.beforeUpdateReload && document.readyState === 'complete' && Array.from(document.querySelectorAll('button')).some(button => button.disabled && button.textContent.includes('Restart Codex'))");
   }
   for (const result of await Promise.all([update(), update()])) {
     assert.equal(result.structuredContent.version, next);
@@ -161,7 +161,7 @@ try {
   const uri = (await upgraded.listResources()).resources[0].uri;
   assert.ok((await upgraded.readResource({ uri })).contents[0].text.includes('<html'));
   assert.equal((await tool(upgraded, 'app_get_board', { projectId: project.id })).structuredContent.project.title, project.title);
-  await assert.rejects(installVersion(base, current, [currentServer, app]), /更高版本/);
+  await assert.rejects(installVersion(base, current, [currentServer, app]), /更高版本|newer version/);
   await fs.writeFile(path.join(base, 'versions', next, runtimeFiles[0]), '// broken bytes');
   await connect(current);
   assert.equal((await status()).prepared, false);

@@ -1,3 +1,5 @@
+import { getLanguage, shapeName, t } from '../i18n';
+import { LanguagePicker } from './LanguagePicker';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   ChevronDown,
@@ -152,7 +154,7 @@ const ARTBOARD_SHADOW_MAP: Record<string, string> = {
 
 function buildBlankArtboardHtml(title: string): string {
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${getLanguage()}">
 <head>
 <meta charset="utf-8" />
 <title>${title}</title>
@@ -620,7 +622,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         return { ...next, revision: latest.revision };
       });
       setHistoryVersion((v) => v + 1);
-      onShowToast?.(redo ? '已重做 (⌘⇧Z)' : '已撤销 (⌘Z)');
+      onShowToast?.(redo ? t("Redone (⌘⇧Z)") : t("Undone (⌘Z)"));
     };
     if (liveActionsRef.current) liveActionsRef.current.afterEdits(restore);
     else restore();
@@ -1300,7 +1302,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             const proj = projectRef.current;
             const defaultW = 1440;
             const defaultH = 1024;
-            const title = `Artboard ${proj.artboards.length + 1}`;
+            const title = t("Artboard {0}", proj.artboards.length + 1);
             const blankHtml = buildBlankArtboardHtml(title);
             const newAb: ArtboardItem = {
               id: `ab-${Date.now()}`,
@@ -1488,7 +1490,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         const position = { id, groupPath, stackOrder: nextLayer + i, x: item.data.x + dx, y: item.data.y + dy };
         switch (item.kind) {
           case 'artboard':
-            page.artboards.push({ ...item.data, ...position, title: item.data.title + ' 副本', fileName: makeUniqueArtboardFileName(page, item.data.fileName) });
+            page.artboards.push({ ...item.data, ...position, title: item.data.title + t(" copy"), fileName: makeUniqueArtboardFileName(page, item.data.fileName) });
             break;
           case 'heading': page.headings.push({ ...item.data, ...position }); break;
           case 'sticky': page.stickyNotes.push({ ...item.data, ...position }); break;
@@ -1545,7 +1547,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         selectObject(null);
       }
     }
-    if (!await written) onShowToast?.('系统剪贴板写入失败，仍可在当前画布内粘贴');
+    if (!await written) onShowToast?.(t("Clipboard unavailable. You can still paste inside this canvas."));
   }, [innerElement, inspectingArtboardId, singleArtboardId, viewMode, onCopyText, onShowToast, selectedObjects, clientToCanvas, commitChange, selectObject]);
 
   const pasteClip = useCallback((clip: CanvasClip | null, canvasPoint?: { x: number; y: number }) => {
@@ -1578,8 +1580,8 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
     }
     const page = projectRef.current;
     let number = 1;
-    while (page.artboards.some(b => b.title === 'Artboard ' + number)) number++;
-    const title = 'Artboard ' + number;
+    while (page.artboards.some(b => b.title === t('Artboard {0}', number))) number++;
+    const title = t('Artboard {0}', number);
     const html = buildBlankArtboardHtml(title).replace('</body>', () => pasteMarkup(clip, null, true) + '</body>');
     const id = crypto.randomUUID();
     const span = (edge: 'top' | 'left', size: 'height' | 'width') => Math.ceil(Math.max(...clip.items.map(({ rect }) => rect[edge] + rect[size])) - Math.min(...clip.items.map(({ rect }) => rect[edge])));
@@ -1595,12 +1597,12 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
   const pasteFromClipboard = useCallback(async (canvasPoint?: { x: number; y: number }) => {
     const clip = await readCanvasClip(clipboard.current);
     if (clip) pasteClip(clip, canvasPoint);
-    else onShowToast?.('可用 ⌘V 粘贴文字、HTML 或 SVG。Figma 图层请先 Copy as SVG');
+    else onShowToast?.(t("Paste text, HTML or SVG with ⌘V. For Figma layers, use Copy as SVG first."));
   }, [pasteClip, onShowToast]);
   const pasteSystemData = useCallback((data: ExternalClipboardData) => {
     const clip = systemClip(data);
     if (clip) pasteClip(clip);
-    else if (/data-metadata=|figma:|<!--\(figma/i.test(data.html ?? '')) onShowToast?.('请在 Figma 选择 Copy/Paste as → Copy as SVG，再粘贴');
+    else if (/data-metadata=|figma:|<!--\(figma/i.test(data.html ?? '')) onShowToast?.(t("In Figma, choose Copy/Paste as → Copy as SVG, then paste here."));
   }, [pasteClip, onShowToast]);
 
   const deleteSelection = useCallback(() => {
@@ -1794,7 +1796,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
       if (meta && e.altKey && key === 'l' && viewMode === 'canvas') {
         e.preventDefault();
         const board = selection?.kind === 'artboard' ? selection.id : undefined;
-        void copyTextHonest(canvasLink(board), board ? '已复制画板链接' : '已复制页面链接');
+        void copyTextHonest(canvasLink(board), board ? t("Copied artboard link") : t("Copied page link"));
         return;
       }
       if (!innerElement && selection && viewMode === 'canvas') {
@@ -2151,7 +2153,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         selectObject({ kind: 'artboard', id: target.id });
         zoomToArtboard(target.id);
       }
-      onShowToast?.(`原型跳转 → ${target.title}`);
+      onShowToast?.(t("Prototype → {0}", target.title));
     },
     [onShowToast, selectObject, viewMode, zoomToArtboard],
   );
@@ -2165,11 +2167,11 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
     return [
       ...([1, 2] as const).map(scale => ({
         label: `PNG ${scale}×`,
-        description: `${width * scale} px wide, full length`,
+        description: t('{0} px wide, full length', width * scale),
         onSelect: () => { void onExportArtboard(ab, 'png', scale); },
       })),
-      { label: 'PDF', description: 'Paginated onto A4 pages (.pdf)', onSelect: () => { void onExportArtboard(ab, 'pdf'); } },
-      { label: 'HTML', description: 'Web page with its images and code (.zip)', onSelect: () => { void onExportArtboard(ab, 'html-zip'); } },
+      { label: 'PDF', description: t("Paginated onto A4 pages (.pdf)"), onSelect: () => { void onExportArtboard(ab, 'pdf'); } },
+      { label: 'HTML', description: t("Web page with its images and code (.zip)"), onSelect: () => { void onExportArtboard(ab, 'html-zip'); } },
     ];
   };
 
@@ -2177,14 +2179,14 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
   const copyTextHonest = async (text: string, successToast: string, formats?: ClipboardFormats): Promise<boolean> => {
     const ok = await (onCopyText ?? writeBrowserClipboard)(text, formats);
-    onShowToast?.(ok ? successToast : '复制失败，请检查剪贴板权限');
+    onShowToast?.(ok ? successToast : t("Copy failed. Check clipboard access."));
     return ok;
   };
 
   const copyLiveSvg = async (wholeBoard: boolean) => {
     const svg = await liveActionsRef.current?.renderSvg(wholeBoard);
-    if (svg) await copyTextHonest(svg, '已复制 SVG 源码', { svg });
-    else onShowToast?.('所选内容无法转换为矢量图，请使用 Copy as PNG');
+    if (svg) await copyTextHonest(svg, t("Copied SVG source"), { svg });
+    else onShowToast?.(t("Cannot convert this selection to a vector. Use Copy as PNG."));
   };
 
   function canvasLink(artboardId?: string): string {
@@ -2207,7 +2209,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
       ...draftPin.element,
       text: draftCommentText.trim(),
       author: 'You',
-      createdAt: '刚刚',
+      createdAt: 'Just now',
       resolved: false,
       canvasX: draftPin.x,
       canvasY: draftPin.y,
@@ -2238,12 +2240,13 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
       className="design-canvas-shell h-full w-full flex flex-col bg-[#ECECEB] select-none overflow-hidden relative"
     >
       <div role="status" aria-atomic="true" className="sr-only">
-        {innerElement?.isGroup ? `Group, “${innerElement.text.trim().replace(/\s+/g, ' ').slice(0, 64)}” selected` : ''}
+        {innerElement?.isGroup ? t("Group, “{0}” selected", innerElement.text.trim().replace(/\s+/g, ' ').slice(0, 64)) : ''}
       </div>
       {/* 1. Minimal Top Title Header Bar */}
       <header ref={node => { if (node) node.inert = !!exportFormat; }} className="h-[44px] shrink-0 px-3 bg-[#FFFFFF] border-b border-[#141413]/[0.08] flex items-center justify-between gap-2 z-30">
         <div className="relative flex items-center gap-1.5 min-w-0">
           <button
+            aria-label={t("Project menu")} aria-expanded={openMenu === 'project'}
             onClick={() => { setPreviewProjectId(project.id); setOpenMenu(openMenu === 'project' ? null : 'project'); }}
             className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[#F3F2EC] transition-colors cursor-pointer min-w-0 max-w-[300px]"
           >
@@ -2252,7 +2255,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#8C8A82] shrink-0" />
           </button>
-          {!isCompactPane && <span title="Open Design 当前版本" className="shrink-0 text-[11px] tabular-nums text-[#76746D]">v{RELEASE_VERSION}</span>}
+          {!isCompactPane && <span title={t("Current Open Design version")} className="shrink-0 text-[11px] tabular-nums text-[#76746D]">v{RELEASE_VERSION}</span>}
 
           {openMenu === 'project' && (
             <div
@@ -2260,9 +2263,9 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
               className="absolute left-0 top-full mt-1.5 w-[264px] max-h-[calc(100vh-60px)] overflow-y-auto studio-scroll bg-white border border-[#141413]/[0.10] rounded-xl shadow-[0_14px_38px_-10px_rgba(20,20,19,0.22)] p-1.5 z-50 animate-fade-in"
             >
               <div className="px-2.5 py-1 text-[10.5px] font-medium text-[#706E68] flex justify-between">
-                Open Design 项目 <span>v{RELEASE_VERSION}</span>
+                {t("Open Design projects")} <span>v{RELEASE_VERSION}</span>
               </div>
-              <div role="img" aria-label={cover ? `项目缩略图 · ${cover.title}` : '项目缩略图'} className="h-[110px] flex justify-center overflow-hidden pointer-events-none rounded-md bg-[#F3F2EC] mb-1">
+              <div role="img" aria-label={cover ? t("Project thumbnail · {0}", cover.title) : t("Project thumbnail")} className="h-[110px] flex justify-center overflow-hidden pointer-events-none rounded-md bg-[#F3F2EC] mb-1">
                 {cover && (() => {
                   const ratio = Math.min(246 / cover.width, 110 / cover.height);
                   return <div ref={node => { if (node) node.inert = true; }} style={{ width: cover.width * ratio, height: cover.height * ratio }} className="overflow-hidden shrink-0">
@@ -2270,10 +2273,12 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </div>;
                 })()}
               </div>
+              <LanguagePicker />
               {projectList && projectList.length > 0 ? (
                 projectList.map((p) => (
                   <button
                     key={p.id}
+                    data-project-id={p.id}
                     onPointerEnter={() => setPreviewProjectId(p.id)}
                     onFocus={() => setPreviewProjectId(p.id)}
                     onClick={() => {
@@ -2308,7 +2313,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] text-[#141413] hover:bg-[#F5F4F0] flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#D97757]" />
-                    <span>新建空白画布项目</span>
+                    <span>{t("New blank canvas")}</span>
                   </button>
                 </>
               )}
@@ -2319,13 +2324,13 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           {updateNotice}
           {onOpenFeedback && (
-            <button type="button" title="反馈问题" aria-haspopup="dialog" onClick={() => { setOpenMenu(null); onOpenFeedback(); }}
+            <button type="button" data-action="feedback" title={t("Send feedback")} aria-haspopup="dialog" onClick={() => { setOpenMenu(null); onOpenFeedback(); }}
               className="h-7 inline-flex items-center gap-1 rounded-lg px-1.5 text-[12px] font-medium text-[#5E5D59] hover:text-[#141413] hover:bg-[#F3F2EC] active:bg-[#EAE9E3] cursor-pointer">
-              <MessageSquareWarning size={14} strokeWidth={1.75} /> 反馈
+              <MessageSquareWarning size={14} strokeWidth={1.75} /> {!isCompactPane && t("Feedback")}
             </button>
           )}
           <button
-            title="分享与导出"
+            title={t("Share and export")}
             aria-expanded={openMenu === 'share'}
             onClick={() => setOpenMenu(openMenu === 'share' ? null : 'share')}
             className={`h-[28px] px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -2335,12 +2340,12 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             }`}
           >
             <Share className="w-3.5 h-3.5" strokeWidth={1.75} />
-            {!isCompactPane && <span>分享</span>}
+            {!isCompactPane && <span>{t("Share")}</span>}
           </button>
 
           <button
             onClick={() => setOpenMenu(openMenu === 'comments' ? null : 'comments')}
-            title="显示所有评论"
+            title={t("Show all comments")}
             className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               openMenu === 'comments'
                 ? 'bg-[#141413] text-white'
@@ -2456,7 +2461,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                     {viewMode === 'single' ? (
                       <>
                         <div className="px-2 py-1 text-[10.5px] font-medium text-[#8C8A82]">
-                          切换预览画板
+                          {t("Switch preview artboard")}
                         </div>
                         {project.artboards.map((ab) => (
                           <button
@@ -2526,7 +2531,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               <div className="flex items-center gap-0.5 shrink-0">
                                 {isCurrent && <Check className="w-3.5 h-3.5 text-[#2563EB]" />}
                                 <button
-                                  title="重命名页面"
+                                  title={t("Rename page")}
                                   onClick={() => setRenamingPageId(pg.id)}
                                   className="w-5 h-5 rounded hover:bg-black/[0.06] text-[#8C8A82] flex items-center justify-center cursor-pointer"
                                 >
@@ -2534,7 +2539,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                 </button>
                                 {pages.length > 1 && (
                                   <button
-                                    title="删除页面"
+                                    title={t("Delete page")}
                                     onClick={() => {
                                       commitChange((prev) => deleteProjectPage(prev, pg.id));
                                       setOpenMenu(null);
@@ -2557,7 +2562,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                           className="w-full text-left px-2 py-1.5 rounded-lg text-[12px] text-[#141413] hover:bg-[#F5F4F0] flex items-center gap-1.5 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#73716A]" />
-                          <span>New page</span>
+                          <span>{t("New page")}</span>
                         </button>
                       </>
                     )}
@@ -2568,7 +2573,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
               {/* View Mode Switcher: ⊞ Multi-Artboard Whiteboard vs ▢ Single Artboard Focus */}
               <div className="flex items-center bg-[#F3F2EC] p-[2px] rounded-full ml-0.5">
                 <button
-                  title="多画板白板视图"
+                  title={t("View all artboards")}
                   onClick={() => setViewMode('canvas')}
                   className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                     viewMode === 'canvas'
@@ -2579,7 +2584,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
                 <button
-                  title="单画板聚焦视图"
+                  title={t("Focus on one artboard")}
                   disabled={!project.artboards.length}
                   onClick={() => {
                     const targetId =
@@ -2603,7 +2608,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   <span className="w-[1px] h-4 bg-[#141413]/[0.09] mx-0.5" />
 
                   <PillIconBtn
-                    title="选择 / 编辑元素 (V)"
+                    title={t("Select or edit (V)")}
                     active={
                       viewMode === 'single'
                         ? singleInteractMode === 'inspect'
@@ -2632,7 +2637,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </PillIconBtn>
 
                   <PillIconBtn
-                    title="抓手平移画布 (H 或按住 Space 拖拽)"
+                    title={t("Pan (H or hold Space and drag)")}
                     active={viewMode === 'canvas' && tool === 'hand'}
                     onClick={() => {
                       setViewMode('canvas');
@@ -2643,7 +2648,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </PillIconBtn>
 
                   <PillIconBtn
-                    title="添加文字 (T)"
+                    title={t("Add text (T)")}
                     active={tool === 'text'}
                     onClick={() => {
                       setViewMode('canvas');
@@ -2654,7 +2659,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </PillIconBtn>
 
                   <PillIconBtn
-                    title="新建画板 (A)"
+                    title={t("New artboard (A)")}
                     active={tool === 'frame'}
                     onClick={() => {
                       setViewMode('canvas');
@@ -2665,7 +2670,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </PillIconBtn>
 
                   <PillIconBtn
-                    title="添加便签 (S)"
+                    title={t("Add sticky note (S)")}
                     active={tool === 'sticky'}
                     onClick={() => {
                       setViewMode('canvas');
@@ -2676,7 +2681,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   </PillIconBtn>
 
                   <PillIconBtn
-                    title="自由画笔 (P)"
+                    title={t("Pencil (P)")}
                     accentBlue
                     active={tool === 'draw'}
                     onClick={() => {
@@ -2690,9 +2695,9 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   <div className="relative flex items-center">
                     <button
                       type="button"
-                      aria-label={shapeKind === 'ellipse' ? 'Oval' : shapeKind[0].toUpperCase() + shapeKind.slice(1)}
+                      aria-label={shapeName(shapeKind)}
                       aria-pressed={tool === 'shape'}
-                      title={({ rectangle: 'Rectangle (R)', ellipse: 'Oval (O)', line: 'Line (L)', arrow: 'Arrow (⇧L)' })[shapeKind]}
+                      title={({ rectangle: t("Rectangle (R)"), ellipse: t("Oval (O)"), line: t("Line (L)"), arrow: t("Arrow (⇧L)") })[shapeKind]}
                       onClick={() => {
                         setOpenMenu(null);
                         setViewMode('canvas');
@@ -2710,7 +2715,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                         <Square className="w-[13.5px] h-[13.5px]" strokeWidth={1.75} />
                       )}
                     </button>
-                    <button type="button" title="形状工具 (R / O / L / ⇧L)" aria-label="More shapes"
+                    <button type="button" title={t("Shapes (R / O / L / ⇧L)")} aria-label={t("More shapes")}
                       aria-haspopup="menu" aria-expanded={openMenu === 'shape'}
                       onClick={() => setOpenMenu(openMenu === 'shape' ? null : 'shape')}
                       className="h-7 w-4 rounded-r-md grid place-items-center text-[#5E5D59] hover:bg-[#F3F2EC] aria-expanded:bg-[#F3F2EC] cursor-pointer">
@@ -2722,10 +2727,10 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                         width={156} className="overflow-y-auto studio-scroll bg-white border border-black/10 rounded-xl shadow-xl p-1.5 text-[12px]">
                         {(
                           [
-                            { id: 'rectangle', label: 'Rectangle', shortcut: 'R', icon: Square },
-                            { id: 'ellipse', label: 'Oval', shortcut: 'O', icon: Circle },
-                            { id: 'arrow', label: 'Arrow', shortcut: '⇧L', icon: ArrowUpRight },
-                            { id: 'line', label: 'Line', shortcut: 'L', icon: Minus },
+                            { id: 'rectangle', label: t("Rectangle"), shortcut: 'R', icon: Square },
+                            { id: 'ellipse', label: t("Oval"), shortcut: 'O', icon: Circle },
+                            { id: 'arrow', label: t("Arrow"), shortcut: '⇧L', icon: ArrowUpRight },
+                            { id: 'line', label: t("Line"), shortcut: 'L', icon: Minus },
                           ] as const
                         ).map((s) => {
                           const Icon = s.icon;
@@ -2779,7 +2784,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               : 'text-[#73716A]'
                           }`}
                         >
-                          Fill
+                          {t("Fill")}
                         </button>
                         <button
                           onClick={() => {
@@ -2792,7 +2797,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               : 'text-[#73716A]'
                           }`}
                         >
-                          Fit
+                          {t("Fit")}
                         </button>
                       </div>
                       <span className="w-[1px] h-4 bg-[#141413]/[0.09] mx-0.5" />
@@ -2801,7 +2806,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
                   <button
                     onClick={() => setSingleReloadNonce((n) => n + 1)}
-                    title="重置原型状态"
+                    title={t("Reset prototype")}
                     className="w-7 h-7 rounded-md text-[#5E5D59] hover:bg-[#F3F2EC] hover:text-[#141413] flex items-center justify-center cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -2812,7 +2817,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
               {/* Prototypes Quick-Play Dropdown */}
               <div className="relative">
                 <button
-                  title="Prototypes"
+                  title={t("Prototypes")}
                   disabled={!project.artboards.length}
                   onClick={() => setOpenMenu(openMenu === 'prototypes' ? null : 'prototypes')}
                   className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
@@ -2828,7 +2833,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   <ScreenOverlay anchorStyle={{ left: 0, top: '100%' }} placement="below" align="start" gap={6} onClose={() => setOpenMenu(null)}
                     width={216} className="overflow-y-auto studio-scroll bg-white border border-black/10 rounded-xl shadow-xl p-1.5 text-[12px]">
                     <div className="px-2.5 py-1 text-[11px] font-medium text-[#8C8A82]">
-                      Prototypes
+                      {t("Prototypes")}
                     </div>
                     {project.artboards.map((ab) => (
                       <button
@@ -2848,7 +2853,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
               {/* Right 3-Tab Inspector Toggle */}
               <button
-                title="属性 / 代码 / Tweaks"
+                title={t("Properties / Code / Tweaks")}
                 aria-pressed={inspectorOpen}
                 onClick={() => {
                   setInspectorOpen((v) => {
@@ -2871,7 +2876,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
               {/* Zoom Dropdown */}
               <div className="relative">
                 <button
-                  aria-label={`Zoom, ${zoomPercent}%`} aria-haspopup="menu" aria-expanded={openMenu === 'zoom'}
+                  data-action="zoom" aria-label={t("Zoom, {0}%", zoomPercent)} aria-haspopup="menu" aria-expanded={openMenu === 'zoom'}
                   onClick={() => setOpenMenu(openMenu === 'zoom' ? null : 'zoom')}
                   className="h-7 px-2 rounded-full hover:bg-[#F3F2EC] text-[12px] font-mono-code font-medium text-[#141413] inline-flex items-center gap-0.5 cursor-pointer"
                 >
@@ -2885,23 +2890,23 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
                 {openMenu === 'zoom' && (
                   <ScreenOverlay anchorStyle={{ right: 0, top: '100%' }} align="end" placement="below" gap={6} onClose={() => setOpenMenu(null)}>
-                    <MenuSurface label="Zoom" onClose={() => setOpenMenu(null)} items={[
-                      { label: 'Zoom in', shortcut: '⌘+', onSelect: () => changeZoom(1.2) },
-                      { label: 'Zoom out', shortcut: '⌘−', onSelect: () => changeZoom(1 / 1.2) },
-                      { label: 'Fit artboards', shortcut: '⇧1', onSelect: fitArtboards },
-                      { label: 'Zoom to selection', shortcut: '⇧2', disabled: !selection && !innerElement && !multiSelectedIds.length, onSelect: zoomToSelection },
-                      { label: 'Next artboard', shortcut: 'N', disabled: visibleCount < 2, onSelect: () => cycleArtboard(1) },
-                      { label: 'Previous artboard', shortcut: '⇧N', disabled: visibleCount < 2, onSelect: () => cycleArtboard(-1) },
+                    <MenuSurface label={t("Zoom")} onClose={() => setOpenMenu(null)} items={[
+                      { label: t("Zoom in"), shortcut: '⌘+', onSelect: () => changeZoom(1.2) },
+                      { label: t("Zoom out"), shortcut: '⌘−', onSelect: () => changeZoom(1 / 1.2) },
+                      { label: t("Fit artboards"), shortcut: '⇧1', onSelect: fitArtboards },
+                      { label: t("Zoom to selection"), shortcut: '⇧2', disabled: !selection && !innerElement && !multiSelectedIds.length, onSelect: zoomToSelection },
+                      { label: t("Next artboard"), shortcut: 'N', disabled: visibleCount < 2, onSelect: () => cycleArtboard(1) },
+                      { label: t("Previous artboard"), shortcut: '⇧N', disabled: visibleCount < 2, onSelect: () => cycleArtboard(-1) },
                       { separator: true },
                       ...[25, 50, 75, 100, 150, 200].map(value => ({
                         label: value + '%', checked: value === zoomPercent, shortcut: value === 100 ? '⌘0' : undefined,
                         onSelect: () => zoomToLevel(value / 100),
                       })),
                       { separator: true },
-                      { label: 'Layout guides', shortcut: '⇧G', checked: showLayoutGuides, onSelect: () => setShowLayoutGuides(g => !g) },
+                      { label: t("Layout guides"), shortcut: '⇧G', checked: showLayoutGuides, onSelect: () => setShowLayoutGuides(g => !g) },
                       { separator: true },
-                      { label: 'Undo', shortcut: '⌘Z', disabled: !canUndo, onSelect: handleUndo },
-                      { label: 'Redo', shortcut: '⇧⌘Z', disabled: !canRedo, onSelect: handleRedo },
+                      { label: t("Undo"), shortcut: '⌘Z', disabled: !canUndo, onSelect: handleUndo },
+                      { label: t("Redo"), shortcut: '⇧⌘Z', disabled: !canRedo, onSelect: handleRedo },
                     ]} />
                   </ScreenOverlay>
                 )}
@@ -2909,8 +2914,8 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
               {onToggleFullscreen && (
                 <button
-                  title={isFullscreen ? '退出全屏' : '全屏'}
-                  aria-label={isFullscreen ? '退出全屏' : '全屏'}
+                  title={isFullscreen ? t("Exit full screen") : t("Full screen")}
+                  aria-label={isFullscreen ? t("Exit full screen") : t("Full screen")}
                   onClick={onToggleFullscreen}
                   className="w-7 h-7 rounded-md flex items-center justify-center text-[#5E5D59] hover:bg-[#F3F2EC] hover:text-[#141413] transition-colors cursor-pointer"
                 >
@@ -3013,7 +3018,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             <div
               ref={viewportRef}
               tabIndex={-1}
-              aria-label="画布"
+              aria-label={t("Canvas")}
               onPointerDownCapture={e => { lastPastePoint.current = clientToCanvas(e.clientX, e.clientY); }}
               onPointerDown={handleCanvasPointerDown}
               onContextMenu={(e) => {
@@ -3163,7 +3168,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                           style={h.text ? textStyle : { ...textStyle, color: '#9A9890' }}
                           className={`whitespace-pre select-none ${h.locked ? 'cursor-default' : 'cursor-move'}`}
                         >
-                          {h.text ? h.text + '\u200b' : 'Double-click to type'}
+                          {h.text ? h.text + '\u200b' : t("Double-click to type")}
                         </div>
                       )}
                     </div>
@@ -3428,7 +3433,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   pushUndoSnapshot(projectRef.current);
                                   setEditingArtboardTitleId(ab.id);
                                 }}
-                                title="双击重命名画板"
+                                title={t("Double-click to rename artboard")}
                                 className={`text-[12.5px] font-medium truncate ${
                                   isSel ? 'text-[#2563EB]' : 'text-[#55544F]'
                                 }`}
@@ -3444,7 +3449,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                             onPointerDown={(e) => e.stopPropagation()}
                           >
                             {(ab.tweakControls || []).length > 0 && <button
-                              title={`Tweaks · ${ab.title}`}
+                              title={t("Tweaks · {0}", ab.title)}
                               aria-pressed={selection?.kind === 'artboard' && selection.id === ab.id && inspectorOpen && inspectorTab === 'tweaks'}
                               onClick={() => {
                                 const showing = selection?.kind === 'artboard' && selection.id === ab.id && inspectorOpen && inspectorTab === 'tweaks';
@@ -3457,7 +3462,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                             <div className="relative">
                               <button
                                 onClick={() => { setPlayMenuArtboardId(null); setExportMenuArtboardId(exportMenuArtboardId === ab.id ? null : ab.id); }}
-                                title={`导出画板 · ${ab.title}`}
+                                title={t("Export artboard · {0}", ab.title)}
                                 aria-haspopup="menu"
                                 aria-expanded={exportMenuArtboardId === ab.id}
                                 className="w-6 h-6 rounded hover:bg-[#141413]/[0.08] aria-expanded:bg-[#141413]/[0.1] hover:text-[#141413] flex items-center justify-center cursor-pointer"
@@ -3466,7 +3471,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               </button>
                               {exportMenuArtboardId === ab.id && (
                                 <ScreenOverlay anchorStyle={{ right: 0, top: '100%' }} placement="below" align="end" gap={4} onClose={() => setExportMenuArtboardId(null)}>
-                                  <MenuSurface label="导出画板" onClose={() => setExportMenuArtboardId(null)} items={exportMenuItems(ab)} />
+                                  <MenuSurface label={t("Export artboard")} onClose={() => setExportMenuArtboardId(null)} items={exportMenuItems(ab)} />
                                 </ScreenOverlay>
                               )}
                             </div>
@@ -3474,7 +3479,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                             {/* Reset the running document, preserving the authored design. */}
                             <button
                               onClick={() => setArtboardReloadMap((m) => ({ ...m, [ab.id]: (m[ab.id] || 0) + 1 }))}
-                              title={`重置原型状态 · ${ab.title}`}
+                              title={t("Reset prototype · {0}", ab.title)}
                               className="w-6 h-6 rounded hover:bg-[#141413]/[0.08] hover:text-[#141413] flex items-center justify-center cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.7} />
@@ -3499,14 +3504,14 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               }`}
                             >
                               {!isPlayingHere && <Play className="w-2.5 h-2.5 fill-current" />}
-                              <span>{isPlayingHere ? 'EDIT' : 'PLAY'}</span>
+                              <span>{isPlayingHere ? t("EDIT") : t("PLAY")}</span>
                             </button>
 
                             {playMenuArtboardId === ab.id && (
                               <ScreenOverlay anchorStyle={{ right: 0, top: '100%' }} placement="below" align="end" gap={4} onClose={() => setPlayMenuArtboardId(null)}>
-                                <MenuSurface label="播放画板" onClose={() => setPlayMenuArtboardId(null)} items={[
-                                  { label: 'Play on canvas', onSelect: () => { setInCanvasPlayId(ab.id); setInspectingArtboardId(null); setInnerElement(null); } },
-                                  { label: 'Play full screen', onSelect: () => enterFullScreenPlay(ab.id) },
+                                <MenuSurface label={t("Play artboard")} onClose={() => setPlayMenuArtboardId(null)} items={[
+                                  { label: t("Play on canvas"), onSelect: () => { setInCanvasPlayId(ab.id); setInspectingArtboardId(null); setInnerElement(null); } },
+                                  { label: t("Play full screen"), onSelect: () => enterFullScreenPlay(ab.id) },
                                 ]} />
                               </ScreenOverlay>
                             )}
@@ -3888,7 +3893,9 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                         <div className="w-[280px] bg-white rounded-2xl border border-[#141413]/[0.12] shadow-xl p-3.5">
                           <div className="flex items-center justify-between mb-1.5">
                             <span className="text-[12px] font-medium text-[#141413]">
-                              {cmt.author} · <span className="text-[#8C8A82]">{cmt.createdAt}</span>
+                              {cmt.author === 'You' ? t('You') : cmt.author} · <span className="text-[#8C8A82]">
+                                {['刚刚', 'Just now'].includes(cmt.createdAt) ? t('Just now') : cmt.createdAt}
+                              </span>
                             </span>
                             <div className="flex items-center gap-0.5">
                               <button
@@ -3896,7 +3903,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   setEditingCommentId(cmt.id);
                                   setEditingCommentDraft(cmt.text);
                                 }}
-                                title="编辑批注"
+                                title={t("Edit comment")}
                                 className="w-6 h-6 rounded hover:bg-[#141413]/[0.06] text-[#5E5D59] flex items-center justify-center cursor-pointer"
                               >
                                 <Pencil className="w-3 h-3" />
@@ -3911,7 +3918,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   }));
                                   setActiveCommentId(null);
                                 }}
-                                title="标记已解决"
+                                title={t("Mark as resolved")}
                                 className="w-6 h-6 rounded hover:bg-[#2E8B57]/12 text-[#2E8B57] flex items-center justify-center cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -3924,12 +3931,12 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   }));
                                   setActiveCommentId(null);
                                 }}
-                                title="删除批注"
+                                title={t("Remove comment")}
                                 className="w-6 h-6 rounded hover:bg-[#B84A39]/10 text-[#8C8A82] hover:text-[#B84A39] flex items-center justify-center cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
-                              <button aria-label="关闭批注"
+                              <button aria-label={t("Close comment")}
                                 onClick={() => setActiveCommentId(null)}
                                 className="w-6 h-6 rounded hover:bg-[#141413]/[0.06] text-[#8C8A82] flex items-center justify-center cursor-pointer"
                               >
@@ -3967,7 +3974,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   onClick={() => setEditingCommentId(null)}
                                   className="px-2 py-1 text-[11px] text-[#73716A] hover:text-[#141413] cursor-pointer"
                                 >
-                                  取消
+                                  {t("Cancel")}
                                 </button>
                                 <button
                                   onClick={() => {
@@ -3984,7 +3991,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                                   }}
                                   className="px-2.5 py-1 rounded-md bg-[#141413] text-white text-[11px] cursor-pointer"
                                 >
-                                  保存
+                                  {t("Save")}
                                 </button>
                               </div>
                             </div>
@@ -4003,7 +4010,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               className="w-full h-8 rounded-lg bg-[#141413] hover:bg-[#2A2A28] text-white text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Sparkles className="w-3.5 h-3.5 text-[#D97757]" />
-                              <span>发给 AI 同步修改画板</span>
+                              <span>{t("Ask AI to update the artboard")}</span>
                             </button>
                           )}
                         </div></ScreenOverlay>
@@ -4018,7 +4025,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                   <div className="w-[286px] bg-white rounded-2xl border border-[#141413]/[0.12] shadow-[0_16px_40px_-8px_rgba(20,20,19,0.22)] p-3">
                     <div className="flex items-start gap-2 mb-2">
                       <span className="w-6 h-6 rounded-full bg-[#2563EB] text-white text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
-                        ME
+                        {t("ME")}
                       </span>
                       <div className="flex-1">
                         <textarea
@@ -4035,11 +4042,11 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                               setDraftPin(null);
                             }
                           }}
-                          placeholder="写下批注…"
+                          placeholder={t("Add a comment…")}
                           className="w-full text-[12.5px] text-[#141413] placeholder:text-[#9A9890] outline-none resize-none"
                         />
                       </div>
-                      <button aria-label="取消批注"
+                      <button aria-label={t("Cancel comment")}
                         onClick={() => setDraftPin(null)}
                         className="text-[#8C8A82] hover:text-[#141413] cursor-pointer"
                       >
@@ -4055,7 +4062,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                             onChange={(e) => setSendCommentImmediately(e.target.checked)}
                             className="accent-[#2563EB] rounded cursor-pointer"
                           />
-                          <span>发送给 AI</span>
+                          <span>{t("Send to AI")}</span>
                         </label>
                       ) : (
                         <span />
@@ -4063,7 +4070,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
                       <button
                         disabled={!draftCommentText.trim()}
                         onClick={submitDraftComment}
-                        title="提交批注 (⌘Enter)"
+                        title={t("Post comment (⌘Enter)")}
                         className="w-7 h-7 rounded-md bg-[#141413] hover:bg-[#2B2B28] disabled:opacity-35 text-white flex items-center justify-center cursor-pointer"
                       >
                         <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.2} />
@@ -4077,20 +4084,21 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
 
           {/* Subtle Tool Hint Pill */}
           {viewMode === 'canvas' && (tool !== 'select' || inCanvasPlayId) && (
-            <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-[#141413]/90 text-[#FAF9F5] text-[11.5px] font-medium shadow-md pointer-events-none animate-fade-in whitespace-nowrap">
+            <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-[#141413]/90 text-[#FAF9F5] text-[11.5px] font-medium shadow-md pointer-events-none animate-fade-in max-w-[95%] w-max text-center">
               {inCanvasPlayId
-                ? '实时交互中 · 点右上角 EDIT 或按 Esc 回到编辑'
+                ? t("Playing the prototype. Click EDIT or press Esc to return.")
                 : tool === 'hand'
-                    ? '拖拽平移画布 · 双指滚动或按住 Space 拖拽'
+                    ? t("Drag to pan or scroll with two fingers")
                     : tool === 'frame'
-                      ? '按住拖拽创建空白画板'
+                      ? t("Drag to create a blank artboard")
                       : tool === 'shape'
-                        ? `按住拖拽绘制 ${shapeKind === 'ellipse' ? 'Oval' : shapeKind}`
+                        ? ({ rectangle: t('Drag to draw a rectangle'), ellipse: t('Drag to draw an oval'),
+                            line: t('Drag to draw a line'), arrow: t('Drag to draw an arrow') })[shapeKind]
                         : tool === 'sticky'
-                          ? '点击画布放置便签并直接输入'
+                          ? t("Click the canvas to place a note and type")
                           : tool === 'text'
-                            ? '点击画布直接输入文字'
-                            : '按住自由涂鸦'}
+                            ? t("Click the canvas to type")
+                            : t("Drag to draw")}
             </div>
           )}
         </div>
@@ -4140,7 +4148,7 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
             onEnterInspectArtboard={(id) => enterInspectArtboard(id, true)}
             onDuplicateSelection={duplicateSelection}
             onAlignSelection={handleAlignSelection}
-            onCopyCode={(code) => copyTextHonest(code, '已复制代码')}
+            onCopyCode={(code) => copyTextHonest(code, t("Copied code"))}
             onUpdateArtboardMeta={(id, patch) =>
               commitChange((prev) => ({
                 ...prev,
@@ -4195,43 +4203,43 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
         const action = (label: string, onSelect: () => void, shortcut?: string, disabled = false): MenuEntry => ({ label, onSelect, shortcut, disabled });
         let items: MenuEntry[];
         if (kind === 'canvas') items = [
-          action('Copy link to page', () => { void copyTextHonest(canvasLink(), '已复制页面链接'); }, '⌥⌘L'),
-          action('Paste', () => { void pasteFromClipboard(clientToCanvas(contextMenu.x, contextMenu.y)); }, '⌘V', !hasCanvasCopy),
-          action('Fit artboards', fitArtboards, '⇧1'),
+          action(t("Copy link to page"), () => { void copyTextHonest(canvasLink(), t("Copied page link")); }, '⌥⌘L'),
+          action(t("Paste"), () => { void pasteFromClipboard(clientToCanvas(contextMenu.x, contextMenu.y)); }, '⌘V', !hasCanvasCopy),
+          action(t("Fit artboards"), fitArtboards, '⇧1'),
         ];
         else if (kind === 'element' && innerElement) {
           const el = innerElement;
           const copy = () => { void copySelectionToClipboard(); };
           items = [
-            action('Cut', () => { void copySelectionToClipboard(true); }, '⌘X', el.locked),
-            action('Copy', copy, '⌘C'),
-            action('Paste', () => { void pasteFromClipboard(); }, '⌘V', el.locked || !hasCanvasCopy),
-            action('Duplicate', () => liveActionsRef.current?.duplicateSelected(), '⌘D', el.locked),
-            action(el.locked ? 'Unlock' : 'Lock', () => liveActionsRef.current?.updateAttribute('data-dc-locked', el.locked ? null : 'true'), '⌘L'),
+            action(t("Cut"), () => { void copySelectionToClipboard(true); }, '⌘X', el.locked),
+            action(t("Copy"), copy, '⌘C'),
+            action(t("Paste"), () => { void pasteFromClipboard(); }, '⌘V', el.locked || !hasCanvasCopy),
+            action(t("Duplicate"), () => liveActionsRef.current?.duplicateSelected(), '⌘D', el.locked),
+            action(el.locked ? t("Unlock") : t("Lock"), () => liveActionsRef.current?.updateAttribute('data-dc-locked', el.locked ? null : 'true'), '⌘L'),
             separator,
-            action('Copy as PNG', () => { if (ab) void onCopyImage(ab, 'png', el.selectors.join(',')); }),
-            action('Copy as SVG', () => { void copyLiveSvg(false); }),
-            action('Copy as HTML', async () => {
+            action(t("Copy as PNG"), () => { if (ab) void onCopyImage(ab, 'png', el.selectors.join(',')); }),
+            action(t("Copy as SVG"), () => { void copyLiveSvg(false); }),
+            action(t("Copy as HTML"), async () => {
               const fragments = await liveActionsRef.current?.copyElements(false);
               const html = fragments?.map(item => item.styledHtml).join('\n');
-              if (html) await copyTextHonest(html, '已复制 HTML', { html });
+              if (html) await copyTextHonest(html, t("Copied HTML"), { html });
             }),
-            action('Copy properties', () => { setPropertyClipboard({ kind: 'element', styles: { ...el.styles } }); onShowToast?.('已复制元素属性'); }, '⌥⌘C'),
-            action('Paste properties', () => liveActionsRef.current?.updateStyle(propertyClipboard?.styles as Record<string, string>), '⌥⌘V', propertyClipboard?.kind !== 'element' || el.locked),
+            action(t("Copy properties"), () => { setPropertyClipboard({ kind: 'element', styles: { ...el.styles } }); onShowToast?.(t("Copied element properties")); }, '⌥⌘C'),
+            action(t("Paste properties"), () => liveActionsRef.current?.updateStyle(propertyClipboard?.styles as Record<string, string>), '⌥⌘V', propertyClipboard?.kind !== 'element' || el.locked),
             separator,
-            action('Move to last', () => liveActionsRef.current?.moveSelected('last'), undefined, el.locked || !el.canMoveLast),
-            action('Move to first', () => liveActionsRef.current?.moveSelected('first'), undefined, el.locked || !el.canMoveFirst),
-            action('Group', () => liveActionsRef.current?.wrapSelected('group'), '⌘G', el.locked || !el.canGroup),
-            action('Ungroup', () => liveActionsRef.current?.ungroupSelected(), '⇧⌘G', el.locked || !el.canUngroup),
-            action('Scale…', () => { scaleTargetRef.current = JSON.stringify(el.selectors); setScalingElement(true); }, undefined, el.locked),
-            action('Flip horizontal', () => liveActionsRef.current?.flipSelected('horizontal'), undefined, el.locked),
-            action('Flip vertical', () => liveActionsRef.current?.flipSelected('vertical'), undefined, el.locked),
-            action('Swap fill and stroke', () => liveActionsRef.current?.swapFillStroke(), undefined, el.locked),
-            action('Detach instance', () => {}, undefined, true),
-            action('Wrap in flex', () => liveActionsRef.current?.wrapSelected('flex'), undefined, el.locked),
-            action('Wrap in grid', () => liveActionsRef.current?.wrapSelected('grid'), undefined, el.locked),
+            action(t("Move to last"), () => liveActionsRef.current?.moveSelected('last'), undefined, el.locked || !el.canMoveLast),
+            action(t("Move to first"), () => liveActionsRef.current?.moveSelected('first'), undefined, el.locked || !el.canMoveFirst),
+            action(t("Group"), () => liveActionsRef.current?.wrapSelected('group'), '⌘G', el.locked || !el.canGroup),
+            action(t("Ungroup"), () => liveActionsRef.current?.ungroupSelected(), '⇧⌘G', el.locked || !el.canUngroup),
+            action(t("Scale…"), () => { scaleTargetRef.current = JSON.stringify(el.selectors); setScalingElement(true); }, undefined, el.locked),
+            action(t("Flip horizontal"), () => liveActionsRef.current?.flipSelected('horizontal'), undefined, el.locked),
+            action(t("Flip vertical"), () => liveActionsRef.current?.flipSelected('vertical'), undefined, el.locked),
+            action(t("Swap fill and stroke"), () => liveActionsRef.current?.swapFillStroke(), undefined, el.locked),
+            action(t("Detach instance"), () => {}, undefined, true),
+            action(t("Wrap in flex"), () => liveActionsRef.current?.wrapSelected('flex'), undefined, el.locked),
+            action(t("Wrap in grid"), () => liveActionsRef.current?.wrapSelected('grid'), undefined, el.locked),
             separator,
-            { label: 'Delete', shortcut: '⌫', danger: true, disabled: el.locked, onSelect: () => liveActionsRef.current?.deleteSelected() },
+            { label: t("Delete"), shortcut: '⌫', danger: true, disabled: el.locked, onSelect: () => liveActionsRef.current?.deleteSelected() },
           ];
         } else {
           const selected = selectedObjects();
@@ -4241,48 +4249,48 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
           const focus = layers.find(item => item.data.id === id);
           const canMove = (front: boolean) => !anyLocked && reorderLayers(layers, ids, front).some((layer, i) => layer !== layers[i]);
           items = [];
-          if (kind !== 'artboard') items.push(action('Cut', () => { void copySelectionToClipboard(true); }, '⌘X', anyLocked));
-          items.push(action('Copy', () => { void copySelectionToClipboard(); }, '⌘C'));
-          if (selected.length && selected.every(item => item.kind !== 'artboard')) items.push(action('Copy as SVG', () => {
+          if (kind !== 'artboard') items.push(action(t("Cut"), () => { void copySelectionToClipboard(true); }, '⌘X', anyLocked));
+          items.push(action(t("Copy"), () => { void copySelectionToClipboard(); }, '⌘C'));
+          if (selected.length && selected.every(item => item.kind !== 'artboard')) items.push(action(t("Copy as SVG"), () => {
             const svg = canvasClipSvg({ kind: 'objects', items: selected, center: { x: 0, y: 0 } });
-            if (svg) void copyTextHonest(svg, '已复制 SVG', { svg });
-            else onShowToast?.('所选图层没有可复制的图形');
+            if (svg) void copyTextHonest(svg, t("Copied SVG"), { svg });
+            else onShowToast?.(t("No graphic to copy in this layer"));
           }));
           if (ab && kind === 'artboard') items.push(
-            action('Copy link to artboard', () => { void copyTextHonest(canvasLink(ab.id), '已复制画板链接'); }, '⌥⌘L'),
-            action('Copy as PNG', () => { void onCopyImage(ab, 'png'); }),
-            action('Copy as SVG', () => {
+            action(t("Copy link to artboard"), () => { void copyTextHonest(canvasLink(ab.id), t("Copied artboard link")); }, '⌥⌘L'),
+            action(t("Copy as PNG"), () => { void onCopyImage(ab, 'png'); }),
+            action(t("Copy as SVG"), () => {
               // Playing frames run author scripts. Only trust the static export for those.
               if (inCanvasPlayId === ab.id) void onCopyImage(ab, 'svg');
               else void copyLiveSvg(true);
             }),
-            action('Copy as HTML', () => { void copyTextHonest(ab.html, '已复制 HTML', { html: ab.html }); }),
+            action(t("Copy as HTML"), () => { void copyTextHonest(ab.html, t("Copied HTML"), { html: ab.html }); }),
           );
-          items.push(action('Paste', () => { void pasteFromClipboard(); }, '⌘V', !hasCanvasCopy),
-            action('Duplicate', duplicateSelection, '⌘D'),
-            action(allLocked ? 'Unlock' : 'Lock', () => editLayers(selected, () => ({ locked: !allLocked })), '⌘L'),
+          items.push(action(t("Paste"), () => { void pasteFromClipboard(); }, '⌘V', !hasCanvasCopy),
+            action(t("Duplicate"), duplicateSelection, '⌘D'),
+            action(allLocked ? t("Unlock") : t("Lock"), () => editLayers(selected, () => ({ locked: !allLocked })), '⌘L'),
             separator,
-            action('Copy properties', () => { if (focus) setPropertyClipboard({ kind: focus.kind, styles: layerProperties(focus) }); }, '⌥⌘C', selected.length !== 1),
-            action('Paste properties', () => { if (propertyClipboard) editLayers(selected.filter(item => item.kind === propertyClipboard.kind && !item.data.locked), () => propertyClipboard.styles); },
+            action(t("Copy properties"), () => { if (focus) setPropertyClipboard({ kind: focus.kind, styles: layerProperties(focus) }); }, '⌥⌘C', selected.length !== 1),
+            action(t("Paste properties"), () => { if (propertyClipboard) editLayers(selected.filter(item => item.kind === propertyClipboard.kind && !item.data.locked), () => propertyClipboard.styles); },
               '⌥⌘V', !selected.some(item => item.kind === propertyClipboard?.kind && !item.data.locked)),
             separator,
-            action('Bring to front', () => arrangeSelection(true), ']', !canMove(true)),
-            action('Send to back', () => arrangeSelection(false), '[', !canMove(false)));
+            action(t("Bring to front"), () => arrangeSelection(true), ']', !canMove(true)),
+            action(t("Send to back"), () => arrangeSelection(false), '[', !canMove(false)));
           if (ab && kind === 'artboard') {
-            items.push(separator, action('Rename', () => { pushUndoSnapshot(projectRef.current); setEditingArtboardTitleId(ab.id); }, 'F2'),
-              action('Set as thumbnail', () => {
+            items.push(separator, action(t("Rename"), () => { pushUndoSnapshot(projectRef.current); setEditingArtboardTitleId(ab.id); }, 'F2'),
+              action(t("Set as thumbnail"), () => {
                 commitChange(prev => ({ ...prev, pages: getProjectPages(prev).map(page => ({
                   ...page, thumbnailArtboardId: page.id === activePageId ? ab.id : undefined,
                 })) }));
-                onShowToast?.('已设置项目缩略图');
+                onShowToast?.(t("Project thumbnail updated"));
               }, undefined, activePage.thumbnailArtboardId === ab.id),
-              action('Play on canvas', () => { setInCanvasPlayId(ab.id); setInspectingArtboardId(null); setInnerElement(null); }),
-              action('Play full screen', () => enterFullScreenPlay(ab.id)),
+              action(t("Play on canvas"), () => { setInCanvasPlayId(ab.id); setInspectingArtboardId(null); setInnerElement(null); }),
+              action(t("Play full screen"), () => enterFullScreenPlay(ab.id)),
             );
           }
           if (kind !== 'artboard') items.push(separator,
-            action('Group', () => groupSelection(false), '⌘G', anyLocked || selected.some(item => item.kind === 'artboard') || new Set(selected.map(item => item.data.groupPath?.at(-1) ?? item.data.id)).size < 2),
-            action('Ungroup', () => groupSelection(true), '⇧⌘G', anyLocked || !selected.some(item => item.data.groupPath?.length)));
+            action(t("Group"), () => groupSelection(false), '⌘G', anyLocked || selected.some(item => item.kind === 'artboard') || new Set(selected.map(item => item.data.groupPath?.at(-1) ?? item.data.id)).size < 2),
+            action(t("Ungroup"), () => groupSelection(true), '⇧⌘G', anyLocked || !selected.some(item => item.data.groupPath?.length)));
           if (kind === 'shape') {
             const shapes = selected.filter(item => item.kind === 'shape');
             const canEdit = shapes.length > 0 && shapes.length === selected.length && !anyLocked;
@@ -4290,20 +4298,20 @@ export const InfiniteDesignCanvas: React.FC<InfiniteDesignCanvasProps> = ({
               commitChange(page => patchLayers(page, new Map(shapes.map(({ data }) => [data.id, patch(data)]))));
             };
             items.push(separator,
-              action('Flip horizontal', () => updateShapes(shape => ({ flipX: !shape.flipX })), undefined, !canEdit),
-              action('Flip vertical', () => updateShapes(shape => ({ flipY: !shape.flipY })), undefined, !canEdit),
-              action('Swap fill and stroke', () => {
+              action(t("Flip horizontal"), () => updateShapes(shape => ({ flipX: !shape.flipX })), undefined, !canEdit),
+              action(t("Flip vertical"), () => updateShapes(shape => ({ flipY: !shape.flipY })), undefined, !canEdit),
+              action(t("Swap fill and stroke"), () => {
                 updateShapes(shape => ({
                   fill: shape.strokeWidth > 0 ? shape.stroke : 'transparent',
                   stroke: shape.fill,
                   strokeWidth: shape.strokeWidth || 1,
                 }));
-                onShowToast?.('Fill and stroke swapped');
+                onShowToast?.(t("Fill and stroke swapped"));
               }, undefined, !canEdit || shapes.some(({ data }) => data.kind !== 'rectangle' && data.kind !== 'ellipse')));
           }
-          items.push(separator, { label: 'Delete', shortcut: '⌫', danger: true, disabled: allLocked, onSelect: deleteSelection });
+          items.push(separator, { label: t("Delete"), shortcut: '⌫', danger: true, disabled: allLocked, onSelect: deleteSelection });
         }
-        return <CanvasContextMenu x={contextMenu.x} y={contextMenu.y} items={items} label={kind === 'shape' && shapes.find(shape => shape.id === id)?.kind === 'drawing' ? 'Drawing actions' : undefined} onClose={() => setContextMenu(null)} />;
+        return <CanvasContextMenu x={contextMenu.x} y={contextMenu.y} items={items} label={kind === 'shape' && shapes.find(shape => shape.id === id)?.kind === 'drawing' ? t("Drawing actions") : undefined} onClose={() => setContextMenu(null)} />;
       })()}
     </div></CanvasTheme.Provider>
   );

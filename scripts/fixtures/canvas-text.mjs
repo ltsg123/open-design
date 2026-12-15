@@ -6,8 +6,8 @@ export async function testCanvasText(browser, url) {
   const element = selector => `document.querySelector(${JSON.stringify(selector)})`;
   const heading = element('[data-canvas-heading]');
   const editor = element('textarea[aria-label="Canvas text"]');
-  const toolbar = element('[role="toolbar"][aria-label="选择操作"]');
-  const textTool = element('button[title="添加文字 (T)"]');
+  const toolbar = element('[role="toolbar"][aria-label="Selection actions"]');
+  const textTool = element('button[title="Add text (T)"]');
   const bounds = element => evaluate(`${element}.getBoundingClientRect().toJSON()`);
   const center = rect => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
   const mouse = (type, point, clickCount = 1) => send('Input.dispatchMouseEvent', {
@@ -154,7 +154,7 @@ export async function testCanvasText(browser, url) {
   await waitFor(`${body}.children.length === 3`);
   await key('Escape', 'Escape', 27);
 
-  await click(center(await bounds(element('button[title="添加便签 (S)"]'))));
+  await click(center(await bounds(element('button[title="Add sticky note (S)"]'))));
   await click(origin);
   const newBody = element('[data-sticky-field="body"][contenteditable="true"]');
   await waitFor(`${newBody} && document.activeElement === ${newBody}`);

@@ -147,7 +147,7 @@ export async function testEmbeddedHost(browser) {
       await waitForBoard(id);
     }
     const doc = "document.querySelector('iframe').contentDocument";
-    const feedback = `${doc}.querySelector('button[title="反馈问题"]')`;
+    const feedback = `${doc}.querySelector('button[title="Send feedback"]')`;
     await loadHost('');
     await openBoard('first-request');
     assert.deepEqual(await browser.evaluate('window.fixture.boardRequests'), ['first-request']);
@@ -167,7 +167,7 @@ export async function testEmbeddedHost(browser) {
     await loadHost('?replay');
     await openBoard('replayed-request', 120_000);
     assert.deepEqual(await browser.evaluate('window.fixture.requests'), []);
-    await browser.waitFor(`${doc}.body.innerText.includes('在侧栏打开画布')`);
+    await browser.waitFor(`${doc}.body.innerText.includes('Open canvas in side panel')`);
     assert.equal(await browser.evaluate(`Boolean(${feedback})`), false);
     await loadHost('?lateModes');
     await openBoard('late-host-capabilities');
@@ -178,7 +178,7 @@ export async function testEmbeddedHost(browser) {
     await openBoard('inline-request');
     assert.deepEqual(await browser.evaluate('window.fixture.requests'), []);
     assert.equal(await browser.evaluate(`Boolean(${feedback})`), false);
-    const openInline = `Array.from(${doc}.querySelectorAll('button')).find(b => b.textContent === '打开画布')`;
+    const openInline = `Array.from(${doc}.querySelectorAll('button')).find(b => b.textContent === 'Open canvas')`;
     await browser.waitFor(`Boolean(${openInline})`);
     await browser.evaluate(`(${openInline}).click()`);
     await browser.waitFor(`Boolean(${feedback})`);

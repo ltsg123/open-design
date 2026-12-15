@@ -124,12 +124,12 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   const emptyCanvas = await findBlank();
   await contextAction(emptyCanvas.x, emptyCanvas.y, 'Paste');
   await waitFor(`${count} === 3`);
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('[title="双击重命名画板"]')).at(-1).textContent`), 'Artboard 1');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('[title="Double-click to rename artboard"]')).at(-1).textContent`), 'Artboard 1');
   assert.equal(await evaluate(playing), true);
   await key('z');
   await waitFor(`${count} === 2`);
   await clickElement(button(destBoard, 'EDIT'));
-  const header = await evaluate(`${selector(dest, '[title="双击重命名画板"]')}.getBoundingClientRect().toJSON()`);
+  const header = await evaluate(`${selector(dest, '[title="Double-click to rename artboard"]')}.getBoundingClientRect().toJSON()`);
   await click(header.x + header.width / 2, header.y + header.height / 2);
   await evaluate('void window.pasteFixture()');
   await waitFor(`${body(dest)}?.includes('clip-title-copy-')`);
@@ -170,16 +170,16 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   };
   await claude('<x-dc><p sc-if="ready">Example {{name}}</p><input placeholder="Name"></x-dc><script src="support.js"></script>');
   await evaluate('void window.pasteFixture()');
-  await waitFor(`${count} === ${initial+1} && ['1/1 张画板','模板','控件','脚本'].every(word=>document.querySelector('span[role=status]')?.innerText.includes(word))`);
+  await waitFor(`${count} === ${initial+1} && ['1 of 1 artboards','templates','controls','Scripts'].every(word=>document.querySelector('span[role=status]')?.innerText.includes(word))`);
   await key('z');
   await waitFor(`${count} === ${initial}`);
   await claude('<div id="root"></div><script>mount()</script>');
   await contextAction(blank.x, blank.y, 'Paste');
-  await waitFor("document.querySelector('span[role=status]')?.innerText.includes('跳过 1 张')");
+  await waitFor("document.querySelector('span[role=status]')?.innerText.includes('Skipped 1 artboard')");
   assert.equal(await evaluate(count), initial,'A script-only app explains the omission without creating an empty board');
   // Shift-select two whole artboards, then paste their group at the last canvas click.
   for (const [id, modifiers] of [[source, 0], [dest, 8]]) {
-    const r = await evaluate(`${selector(id, '[title="双击重命名画板"]')}.getBoundingClientRect().toJSON()`);
+    const r = await evaluate(`${selector(id, '[title="Double-click to rename artboard"]')}.getBoundingClientRect().toJSON()`);
     await click(r.x + r.width / 2, r.y + r.height / 2, modifiers);
   }
   await evaluate('window.fixtureClipboard = []');
@@ -204,7 +204,7 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   assert.equal(pageLink.searchParams.get('project'), new URL(url).searchParams.get('project'));
   assert.ok(pageLink.searchParams.get('page'));
   assert.equal(pageLink.searchParams.has('artboard'), false);
-  await clickElement(selector(dest, '[title="双击重命名画板"]'));
+  await clickElement(selector(dest, '[title="Double-click to rename artboard"]'));
   await key('l', '¬', optionCommand);
   await waitFor(`new URL(window.fixtureText).searchParams.get('artboard') === '${dest}'`);
   const boardLink = new URL(await evaluate('window.fixtureText'));

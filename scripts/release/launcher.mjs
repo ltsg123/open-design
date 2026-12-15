@@ -6,6 +6,12 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// The launcher runs outside the editor, so it follows the terminal locale.
+export function terminalText(english, chinese) {
+  const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
+  return /^zh(?:[-_.]|$)/i.test(locale) ? chinese : english;
+}
+
 export const runtimeFiles = ['bin/design-canvas-mcp.mjs', 'assets/mcp-app.html'];
 
 export function isVersion(value) {
@@ -37,17 +43,17 @@ async function checkStartup(entryPoint, version, dataDir) {
   const exited = new Promise(resolve => child.once('close', resolve));
   try {
     await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('新版画布启动超时。')), 12000);
+      timeout = setTimeout(() => reject(new Error(terminalText('The updated canvas timed out while starting.', '新版画布启动超时。'))), 12000);
       child.once('error', reject);
       child.stdin.once('error', reject);
-      child.once('close', () => reject(new Error('新版画布启动失败。')));
+      child.once('close', () => reject(new Error(terminalText('The updated canvas failed to start.', '新版画布启动失败。'))));
       lines.on('line', line => {
         try {
           const message = JSON.parse(line);
           if (message.id === 1 && message.result?.serverInfo?.name === 'design-canvas' && message.result.serverInfo.version === version) {
             resolve();
           } else if (message.id === 1) {
-            reject(new Error('新版画布的启动版本校验失败。'));
+            reject(new Error(terminalText('The updated canvas returned an unexpected version.', '新版画布的启动版本校验失败。')));
           }
         } catch (error) {
           reject(error);
@@ -72,7 +78,7 @@ function hashes(contents) {
 async function verifiedEntry(directory) {
   const contents = await Promise.all(runtimeFiles.map(name => fs.readFile(path.join(directory, name))));
   if (hashes(contents) !== await fs.readFile(path.join(directory, 'hashes'), 'utf8')) {
-    throw new Error('画布程序校验失败。');
+    throw new Error(terminalText('Canvas verification failed.', '画布程序校验失败。'));
   }
   return path.join(directory, runtimeFiles[0]);
 }
@@ -95,13 +101,13 @@ export async function isVersionReady(base, version) {
 
 export async function installVersion(base, version, contents) {
   if (!isVersion(version) || contents.length !== runtimeFiles.length || contents.some(file => !file?.length)) {
-    throw new Error('画布安装包缺少版本或程序文件。');
+    throw new Error(terminalText('Missing version or runtime files.', '画布安装包缺少版本或程序文件。'));
   }
   const versions = path.join(base, 'versions');
   await fs.mkdir(versions, { recursive: true });
   const [highest] = await installedVersions(base);
   if (highest && compareVersions(version, highest) < 0) {
-    throw new Error('已安装更高版本的 Open Design。');
+    throw new Error(terminalText('A newer version of Open Design is already installed.', '已安装更高版本的 Open Design。'));
   }
   const directory = path.join(versions, version);
   const manifest = hashes(contents);
@@ -112,7 +118,7 @@ export async function installVersion(base, version, contents) {
       return false;
     }
     if (await fs.readFile(path.join(directory, 'hashes'), 'utf8') !== manifest) {
-      throw new Error('同一版本的画布程序内容不一致。');
+      throw new Error(terminalText('A different build of this version is already installed.', '同一版本的画布程序内容不一致。'));
     }
     return true;
   }
@@ -162,7 +168,7 @@ async function launch() {
       console.error('Open Design ' + version + ': ' + error.message);
     }
   }
-  throw new Error('找不到可启动的 Open Design。请重新安装。');
+  throw new Error(terminalText('No working version of Open Design was found. Reinstall the plugin.', '找不到可启动的 Open Design。请重新安装。'));
 }
 
 // Only run as the installed launcher's entry point. The installer and server bundle the helpers above.

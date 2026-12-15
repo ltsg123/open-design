@@ -1,3 +1,6 @@
+import { serviceMessage } from './serviceMessage';
+import { getLanguage, setHostLocale, subscribeLanguage, t } from './i18n';
+import { LanguagePicker } from './components/LanguagePicker';
 import { RELEASE_VERSION as releaseVersion } from './utils/releaseInfo';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
@@ -67,6 +70,7 @@ function pinBrowserProject(projectId: string) {
 }
 
 export default function McpApp() {
+  React.useSyncExternalStore(subscribeLanguage, getLanguage);
   const initialLinkRef = useRef<URLSearchParams | null>(window.__DC_BRIDGE__ ? new URLSearchParams(window.location.search) : null);
   // The open-project link is consumed after loading. Keep the panel's export mode across project changes.
   const codexBrowserPanel = useRef(initialLinkRef.current?.get('panel') === 'codex').current;
@@ -138,7 +142,7 @@ export default function McpApp() {
         headers: { 'Content-Type': 'application/json', 'X-DC-Token': bridge.token },
         body: JSON.stringify({ name, arguments: args }),
       });
-      if (!res.ok) throw new Error(res.status === 403 ? '画布链接已失效，请让 AI 重新打开画布' : `请求失败 (${res.status})`);
+      if (!res.ok) throw new Error(res.status === 403 ? t("This link expired. Ask your assistant to reopen the canvas.") : t("Request failed ({0})", res.status));
       return (await res.json()) as ToolResult;
     }
     return null;
@@ -170,12 +174,12 @@ export default function McpApp() {
             latestRevMapRef.current.set(projectId, sc.revision);
             setProject((cur) => (cur.id === projectId ? { ...cur, revision: sc.revision } : cur));
           } else if (sc?.stale) {
-            showToast('AI 刚改过画布，已同步到最新版本');
+            showToast(t("Synced the latest changes from your assistant"));
             staleReloadRef.current(projectId);
           }
         })
         .catch(() => {
-          showToast('保存失败：画布与本地服务断开了');
+          showToast(t("Could not save. The canvas lost its connection to the local service."));
         })
         .finally(() => {
           savesInFlightRef.current -= 1;
@@ -236,7 +240,7 @@ export default function McpApp() {
         const sc = res?.structuredContent as
           | { project?: DesignProject | null; projects?: ProjectSummary[]; boardsDir?: string; activity?: AgentActivity | null }
           | undefined;
-        if (!sc || res?.isError) throw new Error('无法读取这块画布');
+        if (!sc || res?.isError) throw new Error(t("Cannot read this canvas"));
         if (sc.projects) setProjectList(sc.projects);
         if (!sc.project || projectId !== sc.project.id) {
           setHasBoards(false);
@@ -284,7 +288,7 @@ export default function McpApp() {
           setProject(EMPTY_PROJECT);
           setHasBoards(false);
         }
-        showToast(err instanceof Error ? err.message : '读取画布失败');
+        showToast(err instanceof Error ? err.message : t("Could not load the canvas"));
       }
     },
     [callTool, cancelPendingSave, flushAllPendingSaves, showToast],
@@ -362,6 +366,7 @@ export default function McpApp() {
     };
     const applyHostContext = (ctx: HostContext) => {
       if (!ctx || appRef.current !== app) return;
+      setHostLocale(ctx.locale);
       if (ctx.theme) applyDocumentTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
       if (ctx.displayMode) setDisplayMode(ctx.displayMode);
@@ -548,20 +553,20 @@ export default function McpApp() {
     async (text: string): Promise<boolean> => {
       const app = appRef.current;
       if (!canSendMessage || !app) {
-        showToast('这里不能直接发回对话：批注已保存，在对话里让 AI「看看画布批注」即可');
+        showToast(t("Comment saved. Ask your assistant to read the canvas comments in chat."));
         return false;
       }
       try {
         await flushAllPendingSaves();
         const res = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
         if (res?.isError) {
-          showToast('对话拒绝了这条消息');
+          showToast(t("The host declined the message"));
           return false;
         }
-        showToast('已把批注发到对话');
+        showToast(t("Sent the comment to chat"));
         return true;
       } catch {
-        showToast('发送到对话失败');
+        showToast(t("Could not send the comment to chat"));
         return false;
       }
     },
@@ -577,7 +582,7 @@ export default function McpApp() {
       if (compactHost && res.mode === 'inline') setCanFullscreen(false);
     } catch {
       if (compactHost) setCanFullscreen(false);
-      else showToast('当前应用不支持全屏');
+      else showToast(t("This app does not support full screen"));
     }
   }, [displayMode, compactHost, showToast]);
 
@@ -593,11 +598,11 @@ export default function McpApp() {
     requestedProjectIdRef.current = null;
     await flushAllPendingSaves();
     try {
-      const res = await callTool('app_create_project', { title: `新设计画布 ${projectList.length + 1}` });
+      const res = await callTool('app_create_project', { title: t("New canvas {0}", projectList.length + 1) });
       const sc = res?.structuredContent as { project?: DesignProject; projects?: ProjectSummary[]; boardsDir?: string } | undefined;
       if (seq !== fetchSeqRef.current) return;
       if (sc?.projects) setProjectList(sc.projects);
-      if (!sc?.project) throw new Error('无法新建画布');
+      if (!sc?.project) throw new Error(t("Cannot create a canvas"));
       setHasBoards(true);
       requestedProjectIdRef.current = sc.project.id;
       loadedProjectIdRef.current = sc.project.id;
@@ -613,7 +618,7 @@ export default function McpApp() {
     } catch {
       if (seq !== fetchSeqRef.current) return;
       requestedProjectIdRef.current = loadedProjectIdRef.current;
-      showToast('新建画布失败');
+      showToast(t("Could not create a canvas"));
     }
   }, [callTool, flushAllPendingSaves, projectList.length, showToast]);
 
@@ -622,9 +627,9 @@ export default function McpApp() {
       try {
         const res = await callTool('app_reveal_file', { filePath });
         const sc = res?.structuredContent as { ok?: boolean; error?: string } | undefined;
-        if (!sc?.ok) showToast(sc?.error || '无法在 Finder 中打开');
+        if (!sc?.ok) showToast(serviceMessage(sc?.error) || t("Cannot reveal this file"));
       } catch {
-        showToast('当前环境不支持在 Finder 中打开');
+        showToast(t("This app cannot reveal files"));
       }
     },
     [callTool, showToast],
@@ -639,7 +644,7 @@ export default function McpApp() {
   const renderBoardData = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string) => {
     const result = await exportBoard(board, format, scale, 'clipboard', board.fileName, selector);
     const output = result?.structuredContent as { ok?: boolean; data?: string; error?: string } | undefined;
-    if (!output?.ok || !output.data) throw new Error(output?.error || '无法生成画板文件');
+    if (!output?.ok || !output.data) throw new Error(serviceMessage(output?.error) || t("Could not prepare the artboard file"));
     return output.data;
   }, [exportBoard]);
   const renderBoard = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string) =>
@@ -649,19 +654,19 @@ export default function McpApp() {
     try {
       const host = appRef.current;
       if (codexBrowserPanel || (host && !host.getHostCapabilities()?.downloadFile)) {
-        showToast('正在生成文件…', undefined, 30000);
+        showToast(t("Preparing file…"), undefined, 30000);
         const result = await saveLocally();
         const out = result?.structuredContent as { ok?: boolean; filePath?: string; error?: string } | undefined;
-        if (!out?.ok || !out.filePath) throw new Error(out?.error || '无法保存导出文件');
+        if (!out?.ok || !out.filePath) throw new Error(serviceMessage(out?.error) || t("Could not save the export"));
         const filePath = out.filePath;
-        showToast('已保存到 ' + filePath, { label: '显示文件', onClick: () => handleRevealPath(filePath) }, 10000);
+        showToast(t("Saved to ") + filePath, { label: t("Show file"), onClick: () => handleRevealPath(filePath) }, 10000);
         return true;
       }
       const saved = await downloadFile(fileName, mime, makeBlob, host);
-      showToast(saved ? `已导出 ${fileName}` : '已取消导出');
+      showToast(saved ? t("Exported {0}", fileName) : t("Export canceled"));
       return saved;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '导出失败');
+      showToast(error instanceof Error ? error.message : t("Export failed"));
       return false;
     }
   }, [codexBrowserPanel, handleRevealPath, showToast]);
@@ -677,9 +682,10 @@ export default function McpApp() {
   }
 
   function saveFeedback(details: string) {
-    const { name, markdown } = feedbackDocument(details);
+    const language = getLanguage();
+    const { name, markdown } = feedbackDocument(details, language);
     return saveFile(name, 'text/markdown', async () => new Blob([markdown], { type: 'text/markdown' }),
-      () => callTool('app_save_feedback', { details }));
+      () => callTool('app_save_feedback', { details, language }));
   }
 
   const exportProjectFile = useCallback(async (project: DesignProject, format: 'pdf' | 'png-zip' | 'project-zip',
@@ -692,7 +698,7 @@ export default function McpApp() {
     const mime = { png: 'image/png', pdf: 'application/pdf', 'html-zip': 'application/zip' }[format];
     const extension = format === 'html-zip' ? 'zip' : format;
     return saveFile(`${exportBaseName(board.fileName)}.${extension}`, mime, async () => {
-      showToast('正在生成文件…', undefined, 30000);
+      showToast(t("Preparing file…"), undefined, 30000);
       return new Blob([await renderBoard(board, format, scale)], { type: mime });
     }, () => exportBoard(board, format, scale, 'file'));
   }, [saveFile, renderBoard, exportBoard, showToast]);
@@ -711,7 +717,7 @@ export default function McpApp() {
   );
 
   const handleCopyImage = useCallback(async (ab: ArtboardItem, format: 'png' | 'svg', selector?: string): Promise<boolean> => {
-    showToast(`正在复制 ${format.toUpperCase()}…`, undefined, 10000);
+    showToast(t("Copying {0}…", format.toUpperCase()), undefined, 10000);
     try {
       if (format === 'png') {
         const image = renderBoardData(ab, 'png', 2, selector);
@@ -726,17 +732,17 @@ export default function McpApp() {
         }
         if (!written) {
           const result = await callTool('app_copy_png', { png: await image });
-          if (!result?.structuredContent?.ok) throw new Error('无法写入图片剪贴板');
+          if (!result?.structuredContent?.ok) throw new Error(t("Cannot copy the image to the clipboard"));
         }
       } else {
         const bytes = await renderBoard(ab, format, 2, selector);
         const svg = new TextDecoder().decode(bytes);
-        if (!await handleCopyText(svg, { svg })) throw new Error('无法写入剪贴板');
+        if (!await handleCopyText(svg, { svg })) throw new Error(t("Cannot write to the clipboard"));
       }
-      showToast(format === 'svg' ? '已复制 SVG 源码' : '已复制 PNG 图片');
+      showToast(format === 'svg' ? t("Copied SVG source") : t("Copied PNG image"));
       return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '复制失败', undefined, 4000);
+      showToast(err instanceof Error ? err.message : t("Copy failed"), undefined, 4000);
       return false;
     }
   }, [renderBoardData, renderBoard, callTool, handleCopyText, showToast]);
@@ -765,7 +771,7 @@ export default function McpApp() {
     const project = projectRef.current;
     const title = boards.length === 1 ? boards[0].title : project.canvasTitle || project.title;
     return saveFile(`${exportBaseName(title)}.${ext}`, mime, async () => {
-      showToast('正在生成文件…', undefined, 30000);
+      showToast(t("Preparing file…"), undefined, 30000);
       const bytes = await renderBoardFiles(boards, format, board => renderBoard(board, format, scale), archive);
       return new Blob([Uint8Array.from(bytes)], { type: mime });
     }, () => boards.length === 1
@@ -777,7 +783,7 @@ export default function McpApp() {
     const project = projectRef.current;
     try {
       const endpoint = publishEndpoint(address);
-      if (!endpoint) throw new Error('请填写发布地址');
+      if (!endpoint) throw new Error(t("Enter a publishing endpoint"));
       const local = window.__DC_BRIDGE__?.localPreview;
       const result = await callTool('app_publish_preview', {
         endpoint: endpoint.href,
@@ -789,11 +795,11 @@ export default function McpApp() {
       if (result?.isError || typeof url !== 'string' || !(local
         ? url.startsWith(location.origin + '/preview/') && /^\/preview\/[a-f0-9]{32}$/.test(url.slice(location.origin.length))
         : previewLink(endpoint, { url }) === url)) {
-        throw new Error(result?.content?.find(item => item.type === 'text')?.text || '发布预览链接失败');
+        throw new Error(serviceMessage(result?.content?.find(item => item.type === 'text')?.text) || t("Could not publish the preview"));
       }
       const copied = await handleCopyText(url);
-      showToast(copied ? (local ? '已复制本机链接' : '已复制公开链接') : '已生成预览，请在面板复制链接', {
-        label: '打开链接',
+      showToast(copied ? (local ? t("Copied local link") : t("Copied public link")) : t("Preview ready. Copy the link from the panel."), {
+        label: t("Open link"),
         onClick: () => {
           if (appRef.current?.getHostCapabilities()?.openLinks) {
             void openLinkInHost(url);
@@ -804,7 +810,7 @@ export default function McpApp() {
       }, 6000);
       return { url, copied };
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '发布预览链接失败');
+      showToast(error instanceof Error ? error.message : t("Could not publish the preview"));
       return null;
     }
   }, [callTool, handleCopyText, showToast]);
@@ -816,11 +822,11 @@ export default function McpApp() {
       const where = [
         `projectId: ${curProj.id}`,
         ab ? `artboardId: ${ab.id}（「${ab.title}」）` : '',
-        cmt.selector ? `元素: ${cmt.tagName || ''} ${cmt.selector}${cmt.elementText ? `「${cmt.elementText.slice(0, 40)}」` : ''}` : '',
+        cmt.selector ? t("Element: {0} {1}{2}", cmt.tagName || '', cmt.selector, cmt.elementText ? `「${cmt.elementText.slice(0, 40)}」` : '') : '',
       ]
         .filter(Boolean)
-        .join('，');
-      const ok = await sendMessageToHost(`请根据我在 Open Design 上的批注修改设计（${where}）：\n\n「${cmt.text}」`);
+        .join(getLanguage() === 'en' ? ', ' : '，');
+      const ok = await sendMessageToHost(t("Please update the design using my Open Design comment ({0}).\n\n“{1}”", where, cmt.text));
       if (ok) {
         updateProject((prev) =>
           prev.id === curProj.id
@@ -836,7 +842,7 @@ export default function McpApp() {
   async function prepareUpdate(version: string) {
     const result = await callTool('app_install_update', { version });
     if (result?.isError || result?.structuredContent?.version !== version) {
-      throw new Error(result?.content?.find(item => item.type === 'text')?.text || '无法连接画布服务，请重试。');
+      throw new Error(serviceMessage(result?.content?.find(item => item.type === 'text')?.text) || t("Could not connect to the canvas service. Try again."));
     }
   }
   const updateNotice = latestVersion && <UpdateNotice key={latestVersion} version={latestVersion}
@@ -848,7 +854,7 @@ export default function McpApp() {
       {compactHost && hasBoards !== null && <button type="button"
         className="shrink-0 cursor-pointer rounded-lg border px-2.5 py-1 font-medium hover:bg-[#F3F2EC]"
         onClick={canFullscreen === false ? () => setOpenedInline(true) : handleToggleFullscreen}>
-        {canFullscreen === false ? '打开画布' : '在侧栏打开画布'}
+        {canFullscreen === false ? t("Open canvas") : t("Open canvas in side panel")}
       </button>}
     </div>;
   }
@@ -888,11 +894,11 @@ export default function McpApp() {
       {hasBoards === false && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#ECECEB]">
           <div className="max-w-[360px] px-6 text-center flex flex-col items-center gap-3">
-            <h1 className="text-[18px] font-semibold">还没有画布</h1>
+            <h1 className="text-[18px] font-semibold">{t("No canvas yet")}</h1>
             <p className="text-[13px] leading-relaxed text-[#5E5D59]">
               {connection === 'offline'
-                ? '画布需要由 AI 应用打开：在对话里让 AI 设计一个页面即可。'
-                : '在对话里描述你想设计的页面，AI 会把方案画到这里。也可以先建一块空白画布。'}
+                ? t("Ask your assistant to design a page in chat to open this canvas.")
+                : t("Describe a design in chat to see it here, or start with a blank canvas.")}
             </p>
             {connection !== 'offline' && (
               <button
@@ -900,17 +906,18 @@ export default function McpApp() {
                 onClick={handleCreateProject}
                 className="mt-1 h-9 px-4 rounded-lg bg-[#141413] text-[#FAF9F5] text-[13px] font-medium cursor-pointer hover:bg-[#2A2A28]"
               >
-                新建画布
+                {t("New canvas")}
               </button>
             )}
-            {projectList.length > 0 && <select value="" aria-label="打开已有画布"
+            {projectList.length > 0 && <select value="" aria-label={t("Open existing canvas")}
               onChange={event => handleSelectProjectId(event.target.value)}
               className="max-w-full rounded-lg border bg-white px-2 py-1.5 text-[13px]">
-              <option value="" disabled>打开已有画布</option>
+              <option value="" disabled>{t("Open existing canvas")}</option>
               {projectList.map(board => <option key={board.id} value={board.id}>{board.canvasTitle || board.title}</option>)}
             </select>}
+            <LanguagePicker />
             {updateNotice}
-            <button type="button" aria-haspopup="dialog" onClick={() => setFeedbackOpen(true)} className="rounded px-2 py-1 text-xs text-[#5E5D59] hover:underline cursor-pointer">反馈问题</button>
+            <button type="button" data-action="feedback" aria-haspopup="dialog" onClick={() => setFeedbackOpen(true)} className="rounded px-2 py-1 text-xs text-[#5E5D59] hover:underline cursor-pointer">{t("Send feedback")}</button>
           </div>
         </div>
       )}
@@ -920,7 +927,7 @@ export default function McpApp() {
           role="status"
           className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#B42318] text-white text-[12px] font-medium shadow-lg max-w-[90vw] text-center"
         >
-          画布已断开，改动不会保存。在对话里让 AI 重新打开画布即可恢复。
+          {t("Disconnected. Changes will not be saved. Ask your assistant to reopen the canvas.")}
         </div>
       )}
 

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useEffect, useRef } from 'react';
 
 interface AutoGrowInlineTextareaProps {
@@ -58,7 +59,7 @@ export const AutoGrowInlineTextarea: React.FC<AutoGrowInlineTextareaProps> = ({
         rows={1}
         value={value}
         placeholder={placeholder}
-        aria-label={fitContent ? 'Canvas text' : undefined}
+        aria-label={fitContent ? t("Canvas text") : undefined}
         wrap={fitContent ? 'off' : undefined}
         style={{ ...style, gridArea: '1 / 1 / 2 / 2' }}
         onPointerDown={(e) => e.stopPropagation()}

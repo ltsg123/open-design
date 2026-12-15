@@ -1,15 +1,15 @@
 {
   "name": "design-canvas",
-  "description": "在 Codex 对话旁创建 HTML 画板、比较设计方案并留下批注。",
+  "description": "Create editable HTML artboards, compare designs, and leave comments alongside Codex.",
   "license": "MIT",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Open Design",
-    "shortDescription": "在 Codex 旁边打开交互设计画布",
+    "shortDescription": "Edit designs alongside Codex",
     "category": "Design",
     "developerName": "Open Design Contributors",
     "logo": "./assets/logo.svg",
-    "defaultPrompt": ["打开 Open Design", "把现有设计原样放到 Open Design 画布上"]
+    "defaultPrompt": ["Open the Open Design canvas", "Show my existing design in Open Design without changing it"]
   }
 }

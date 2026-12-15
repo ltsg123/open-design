@@ -10,7 +10,7 @@ export async function testFeedback(browser, url, tempDir, exportDir) {
   await browser.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: browserDownloads });
   await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 560, deviceScaleFactor: 1, mobile: false });
   const selector = s => `document.querySelector(${JSON.stringify(s)})`;
-  const button = selector('button[title="反馈问题"]');
+  const button = selector('button[title="Send feedback"]');
   const dialog = selector('dialog[open]');
   const input = selector('dialog textarea');
   const save = selector('#offline-feedback button');
@@ -44,7 +44,7 @@ export async function testFeedback(browser, url, tempDir, exportDir) {
       const details = '拖动便签时，文字会移动。';
       await browser.send('Input.insertText', { text: details });
       await click(save);
-      await browser.waitFor('document.querySelector("dialog [role=status]")?.textContent.includes("已导出")');
+      await browser.waitFor('document.querySelector("dialog [role=status]")?.textContent.includes("Exported")');
       const folder = panel ? exportDir : browserDownloads;
       let name;
       for (let i = 0; i < 100 && !name; i++) {
@@ -52,7 +52,7 @@ export async function testFeedback(browser, url, tempDir, exportDir) {
         if (!name) await new Promise(resolve => setTimeout(resolve, 40));
       }
       assert.ok(name, 'Expected a Markdown feedback file');
-      assert.equal(await fs.readFile(path.join(folder, name), 'utf8'), `# Open Design 使用反馈\n\n插件版本：${version}\n\n${details}\n`);
+      assert.equal(await fs.readFile(path.join(folder, name), 'utf8'), `# Open Design feedback\n\nPlugin version ${version}\n\n${details}\n`);
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await browser.waitFor(`!${dialog}`);

@@ -43,7 +43,9 @@ function instrument(source, filename) {
     }
     if (ts.isCallExpression(node) && node.expression.getText() === 'action' && node.arguments.length >= 2) {
       // Permanently disabled until instances exist. element-menu asserts disabled.
-      if (node.arguments[0].getText() !== "'Detach instance'") track(node.arguments[1], node.arguments[0].getText());
+      const label = node.arguments[0];
+      const key = ts.isCallExpression(label) && label.expression.getText() === 't' ? label.arguments[0] : label;
+      if (!ts.isStringLiteral(key) || key.text !== 'Detach instance') track(node.arguments[1], label.getText());
     }
     if (ts.isPropertyAssignment(node) && node.name.getText() === 'onSelect') {
       const label = node.parent.properties.find(p => p.name?.getText() === 'label');

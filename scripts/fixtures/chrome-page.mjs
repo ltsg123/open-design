@@ -13,7 +13,7 @@ export const chromeExecutable = process.env.CHROME_PATH || [
 
 /** Drive local fixtures in an isolated browser over its private DevTools pipe. */
 export async function openChromePage(chrome, profile) {
-  const child = spawn(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+  const child = spawn(chrome, ['--headless', '--lang=en-US', '--accept-lang=en-US', '--disable-gpu', '--no-first-run', '--disable-background-networking',
     '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--no-default-browser-check', '--disable-component-update',
     '--use-mock-keychain', '--password-store=basic', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });

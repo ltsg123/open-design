@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { importClaudeClipboard } from './importClaudeClipboard';
 import type { CanvasClip } from './canvasClipboard';
 
@@ -169,10 +170,10 @@ function cleanArtboard(markup: string, notices: Set<string>): string {
   const elements = input.querySelectorAll('*');
   if (elements.length > 10000) return '';
   if (input.querySelector('sc-for,sc-if,[sc-for],[sc-if],script[type="text/x-dc"]') || markup.includes('{{')) {
-    notices.add('动态模板未展开');
+    notices.add(t("Dynamic templates were not expanded"));
   }
-  if (input.querySelector('input,textarea,select,form')) notices.add('表单控件仅保留静态外观');
-  if (input.querySelector('script,link[rel="stylesheet"]')) notices.add('未加载脚本和外部依赖');
+  if (input.querySelector('input,textarea,select,form')) notices.add(t("Form controls are static"));
+  if (input.querySelector('script,link[rel="stylesheet"]')) notices.add(t("Scripts and external dependencies were not loaded"));
   const doc = document.implementation.createHTMLDocument('');
   const ids = vectorIds(elements);
   const body = copyElement(input.body, doc, ids, 0, true);

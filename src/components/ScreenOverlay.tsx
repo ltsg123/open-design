@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { createContext, useContext, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -123,7 +124,7 @@ export type MenuEntry = { separator: true } | {
   onSelect: () => void;
 };
 
-export const MenuSurface: React.FC<{ items: MenuEntry[]; onClose: () => void; label?: string; inline?: boolean }> = ({ items, onClose, label = '操作菜单', inline = false }) => {
+export const MenuSurface: React.FC<{ items: MenuEntry[]; onClose: () => void; label?: string; inline?: boolean }> = ({ items, onClose, label = t("Actions"), inline = false }) => {
   const ref = useRef<HTMLDivElement>(null);
   return <div ref={ref} role="menu" aria-label={label} className={`canvas-menu studio-scroll${inline ? ' canvas-menu-inline' : ''}`} onKeyDown={(e) => {
     const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);

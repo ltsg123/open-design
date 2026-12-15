@@ -73,8 +73,8 @@ function saveExport(data: Uint8Array, fileName: string, format: string) {
 }
 
 /** Same archive as a native browser download, for hosts without downloadFile. */
-export function saveFeedbackToDisk(details: string) {
-  const report = feedbackDocument(details);
+export function saveFeedbackToDisk(details: string, language: 'en' | 'zh-CN') {
+  const report = feedbackDocument(details, language);
   return saveExport(Buffer.from(report.markdown, 'utf8'), path.parse(report.name).name, 'md');
 }
 

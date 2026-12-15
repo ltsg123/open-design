@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Check, Pipette, X } from 'lucide-react';
 import type { ThemeColors } from '../types/design';
@@ -45,7 +46,7 @@ export const ColorPicker: React.FC<{
   disabled?: boolean;
   mixed?: boolean;
   emptyOutline?: boolean;
-}> = ({ value, onChange, label = '颜色', category = 'fill', options, showLabel = false, fullWidth = false, disabled, mixed, emptyOutline }) => {
+}> = ({ value, onChange, label = t("Color"), category = 'fill', options, showLabel = false, fullWidth = false, disabled, mixed, emptyOutline }) => {
   const theme = useContext(CanvasTheme).colors;
   const selected = readHex(value) || (value === 'transparent' ? '#00000000' : null);
   const outline = emptyOutline && (!selected || (selected.length === 9 && selected.endsWith('00')));
@@ -91,7 +92,7 @@ export const ColorPicker: React.FC<{
     const r = e.currentTarget.getBoundingClientRect();
     change({ ...color, s: clamp((e.clientX - r.left) / r.width), v: 1 - clamp((e.clientY - r.top) / r.height) });
   };
-  const text = mixed ? 'Mixed' : selected || 'None';
+  const text = mixed ? t("Mixed") : selected || t("None");
   return <span className={`relative inline-flex ${fullWidth ? 'w-full' : ''}`}>
     <button type="button" title={label} aria-label={showLabel ? `${label}: ${text}` : label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled}
       onClick={() => { if (!open) { sync(fromHex(selected || '#000000')); setTab('theme'); } setOpen(!open); }}
@@ -102,9 +103,9 @@ export const ColorPicker: React.FC<{
     </button>
     {open && <ScreenOverlay anchorStyle={{ left: 0, top: '100%' }} placement="below" align="start" gap={6} onClose={() => setOpen(false)}>
       <div role="dialog" aria-label={label} className="w-[256px] max-w-full bg-white rounded-xl border border-[#141413]/10 shadow-xl p-4 text-[12px]">
-        <div className="flex items-center gap-3 mb-3" role="tablist" aria-label="Source">
-          {(['theme', 'custom'] as const).map(id => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={tab === id ? 'font-medium' : 'text-[#73716A]'}>{id === 'theme' ? 'Theme' : 'Custom'}</button>)}
-          {showLabel && <button aria-label="Close" className="ml-auto w-5 h-5 grid place-items-center rounded hover:bg-[#ECECEA]" onClick={() => setOpen(false)}><X size={14} /></button>}
+        <div className="flex items-center gap-3 mb-3" role="tablist" aria-label={t("Source")}>
+          {(['theme', 'custom'] as const).map(id => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={tab === id ? 'font-medium' : 'text-[#73716A]'}>{id === 'theme' ? t("Theme") : t("Custom")}</button>)}
+          {showLabel && <button aria-label={t("Close")} className="ml-auto w-5 h-5 grid place-items-center rounded hover:bg-[#ECECEA]" onClick={() => setOpen(false)}><X size={14} /></button>}
         </div>
         {tab === 'theme' ? <>
           <div className="mb-2 text-[11px] text-[#73716A]">{label}</div>
@@ -116,7 +117,7 @@ export const ColorPicker: React.FC<{
             </button>;
           })}</div>
         </> : <div className="space-y-2">
-          <div role="slider" tabIndex={0} aria-label="Saturation and brightness" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(color.s * 100)} aria-valuetext={`Saturation ${Math.round(color.s * 100)}%, brightness ${Math.round(color.v * 100)}%`}
+          <div role="slider" tabIndex={0} aria-label={t("Saturation and brightness")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(color.s * 100)} aria-valuetext={t("Saturation {0}%, brightness {1}%", Math.round(color.s * 100), Math.round(color.v * 100))}
             className="relative h-[150px] rounded-md overflow-hidden touch-none cursor-crosshair"
             style={{ background: `linear-gradient(transparent,black),linear-gradient(90deg,white,hsl(${color.h} 100% 50%))` }}
             onPointerDown={e => { if (e.isPrimary && e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); move(e); } }}
@@ -128,16 +129,16 @@ export const ColorPicker: React.FC<{
             }}>
             <span className="pointer-events-none absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_2px_#333]" style={{ left: `${color.s * 100}%`, top: `${(1 - color.v) * 100}%`, background: hex }} />
           </div>
-          <input aria-label="Hue" type="range" min={0} max={360} value={Math.round(color.h)} onChange={e => change({ ...color, h: Number(e.target.value) })} className="dc-color-slider" style={{ background: 'linear-gradient(to right,red,yellow,lime,cyan,blue,magenta,red)' }} />
-          <input aria-label="Alpha" type="range" min={0} max={100} value={Math.round(color.a * 100)} onChange={e => change({ ...color, a: Number(e.target.value) / 100 })} className="dc-color-slider" style={{ background: `linear-gradient(90deg,transparent,${hex}), ${checker}` }} />
+          <input aria-label={t("Hue")} type="range" min={0} max={360} value={Math.round(color.h)} onChange={e => change({ ...color, h: Number(e.target.value) })} className="dc-color-slider" style={{ background: 'linear-gradient(to right,red,yellow,lime,cyan,blue,magenta,red)' }} />
+          <input aria-label={t("Alpha")} type="range" min={0} max={100} value={Math.round(color.a * 100)} onChange={e => change({ ...color, a: Number(e.target.value) / 100 })} className="dc-color-slider" style={{ background: `linear-gradient(90deg,transparent,${hex}), ${checker}` }} />
           <div className="flex items-center gap-2">
-            {picker && <button type="button" aria-label="Pick color from screen" title="Pick color from screen" className="p-1 rounded hover:bg-[#F3F3F1]" onClick={async () => {
+            {picker && <button type="button" aria-label={t("Pick color from screen")} title={t("Pick color from screen")} className="p-1 rounded hover:bg-[#F3F3F1]" onClick={async () => {
               try { const result = await new picker().open(); change({ ...fromHex(result.sRGBHex), a: color.a }); } catch { inputRef.current?.focus(); }
             }}><Pipette size={15} /></button>}
             <div className="flex w-full min-w-0 items-center bg-[#F5F5F4] rounded-md p-1.5">
-              <input ref={inputRef} aria-label="Hex color" value={draft} className="min-w-0 w-full px-1 font-mono-code" onChange={e => setDraft(e.target.value)}
+              <input ref={inputRef} aria-label={t("Hex color")} value={draft} className="min-w-0 w-full px-1 font-mono-code" onChange={e => setDraft(e.target.value)}
                 onBlur={() => { if (draft !== hex) acceptHex(); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-              <input aria-label="Alpha percent" inputMode="numeric" value={alpha} className="w-9 border-l text-right font-mono-code" onChange={e => {
+              <input aria-label={t("Alpha percent")} inputMode="numeric" value={alpha} className="w-9 border-l text-right font-mono-code" onChange={e => {
                 const raw = e.target.value.trim();
                 if (!/^\d{0,3}$/.test(raw)) return;
                 setAlpha(raw);

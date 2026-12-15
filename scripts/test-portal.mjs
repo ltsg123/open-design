@@ -65,7 +65,7 @@ try {
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const notes = (await readdir(join(root, 'docs/releases'))).filter(name => /^v\d+\.\d+\.\d+\.md$/.test(name));
   assert.ok(notes.includes(`v${version}.md`), 'Missing release notes for ' + version);
-  for (const file of ['README.md', 'README.en.md', ...notes.map(name => 'docs/releases/' + name)]) {
+  for (const file of ['README.md', 'README.en.md', 'README.zh-CN.md', ...notes.map(name => 'docs/releases/' + name)]) {
     const guide = await readFile(join(root, file), 'utf8');
     assert.ok(guide.includes('Open Design') && guide.includes('docs/cli.md'), file);
     assert.doesNotMatch(guide, previousNames, file);

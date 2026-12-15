@@ -97,7 +97,7 @@ body[data-surface="dark"] { --bg: #1B1A18; --surface: #262522; --ink: #F3F1EA; -
 
 function starterDocument(title: string, values: TweakValues, bodyCss: string, bodyHtml: string): string {
   const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>${title}</title>

@@ -30,7 +30,7 @@ export async function testShapeDrawing(browser, browserUrl, tool, blank) {
     await pointer('mouseReleased', p);
   };
   const selectTool = async kind => {
-    await clickControl("document.querySelector('button[title^=\"形状工具\"]')");
+    await clickControl("document.querySelector('button[title^=\"Shapes\"]')");
     await clickControl(`Array.from(document.querySelectorAll('button')).find(b => b.firstElementChild?.textContent === '${kind}')`);
   };
   const undo = () => key('z', 'KeyZ', 90, 2);

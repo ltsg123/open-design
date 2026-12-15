@@ -2,58 +2,61 @@
 
 # Open Design
 
-**在 Codex 旁边，直接动手改设计。**
+**Edit designs alongside Codex.**
 
-An editable HTML canvas for Codex. Compare designs, move elements, leave comments and export locally.
+Drag elements on a live HTML canvas. Pin a comment, then ask Codex to apply it while keeping your edits.
 
-[**下载最新版 ZIP**](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)　·　[安装插件](#安装到-codex)　·　[本地体验](#本地体验)　·　[English](README.en.md)　·　[MIT](LICENSE)
+[Download the ZIP](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip) · [Watch the 24-second demo](docs/open-design.mp4?raw=true) · [Releases](https://github.com/ltsg123/open-design/releases) · [Examples](examples/README.md) · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
 </div>
 
-[![从 Codex 打开 Open Design，制作咖啡海报和菜单，拖动标题并批注，按批注把杯子改成薄荷绿。](docs/open-design.gif)](https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4)
+[![Drag the FLUX title to the center, then turn the blue poster orange without moving the title or changing the weekend pass.](docs/open-design.gif)](docs/open-design.mp4?raw=true)
 
-<p align="center"><a href="https://github.com/ltsg123/open-design/releases/latest/download/open-design.mp4">下载 Codex 演示视频</a>　·　<a href="https://github.com/ltsg123/open-design/releases">版本记录</a>　·　<a href="https://github.com/ltsg123/open-design/issues">反馈问题</a></p>
+Drag the FLUX title to the center and click the blue background. Leave a comment asking for bright orange, then ask Codex to apply it. The title stays centered and the lime pass stays intact.
 
-在 Codex 里说「打开 Open Design，给咖啡店做一张海报和一份菜单」。两张画板会出现在对话旁。拖动海报标题，选中杯子写下「换成薄荷绿」，再让 Codex 按批注修改，保留你调好的位置。
+<sub>Recorded with the live Open Design plugin loaded through Codex. The demo uses the native English interface in 1.4.0, a scripted conversation and prepared artwork. Generation time is omitted.</sub>
 
-<sub>视频用示例对话串起操作。画布由 Codex 加载的插件提供，演示使用预先设计的画稿，省略了生成和等待时间。</sub>
+## Install
 
-## 安装到 Codex
+For a local desktop session, install [Node.js 20 or later](https://nodejs.org/) and choose one installation method.
 
-**通过 Codex 安装**　把这段话发给 Codex，完成后重启。也可以手动执行 [Codex CLI 安装命令](docs/cli.md#install)。
+**In Codex** — Send this request to Codex, or run the [CLI commands](docs/cli.md#install) yourself. Restart Codex when installation finishes.
 
-> 请帮我安装 Open Design，来源是 GitHub 上的 ltsg123/open-design。按该仓库 docs/cli.md 的说明操作。如果已安装，按当前方式更新，保留本地画稿和配置。遇到同名插件或自定义配置冲突，先告诉我。
+> Install Open Design from ltsg123/open-design on GitHub using the instructions in docs/cli.md. If it is already installed, use the same method to update it. Keep my local artwork and settings. Ask before changing conflicting plugins or custom configuration.
 
-**通过 ZIP 安装**　准备 [Node.js 20 或更高版本](https://nodejs.org/)，下载 [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)，解压后在含有安装脚本的目录运行以下命令，再重启 Codex。
+**With a ZIP** — Extract [open-design.zip](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip) and run this command in the extracted folder.
 
 ```sh
 node install-codex.mjs
 ```
 
-两种方式选一种即可。可用[同一发行页](https://github.com/ltsg123/open-design/releases/latest)的 `SHA256SUMS` 校验安装包。`Source code` 压缩包供开发使用。
+Restart Codex. You can verify the ZIP against `SHA256SUMS` on the [release page](https://github.com/ltsg123/open-design/releases/latest).
 
-**更新 Open Design**　先备份本地画稿和 Codex 配置。插件市场用户按 [CLI 更新步骤](docs/cli.md#update) 操作。ZIP 用户下载新版安装包，解压后重新运行安装脚本。更新后重启 Codex。
+**Update Open Design** — Back up your projects and Codex configuration. Use the [marketplace update commands](docs/cli.md#update) or rerun the installer from the latest ZIP, depending on how you installed it. Restart Codex.
 
-## 第一次使用
+## Try it
 
-**Open Design 只负责展示和编辑。** 从 1.3.13 起，连接时不再向所有对话发送设计指令。可以沿用自己的设计系统、参考图和工作流。已有页面可以直接说「把这份 HTML 按原尺寸放到 Open Design，只改标题文字」。画板在独立的浏览器环境中显示，外部图片和字体可能受限，依赖脚本的交互请在播放模式下查看。
+**Language** — Starting in 1.4.0, Open Design follows the host language, then the browser language. Chinese locales use Simplified Chinese. Other locales use English. Open the project menu at the top left to switch languages or restore **Automatic**. Your designs and comments stay in their original language.
 
-在 Codex 新对话中输入这段话，试试演示里的工作方式。
+**Bring your own design.** Starting with 1.3.13, connecting Open Design sends no global design instructions. Keep your existing design system, references and workflow. Try “Show this HTML in Open Design at its original size and change just the headline.” External assets and fonts may be unavailable in the sandbox. Use Play for scripted interactions.
 
-> 打开 Open Design，给早安咖啡社设计一张海报和一张菜单。用蓝色和奶油白，画一只橙色笑脸杯。
+> Use Open Design to create a poster and weekend pass for FLUX, a Berlin music festival. Use electric blue, lime and liquid chrome.
 
-| 想做什么 | 在画布里怎么做 |
-| --- | --- |
-| 调整布局 | 拖文字、图片或卡片，拖标题栏移动整张画板，按住空格拖动平移视野 |
-| 试配色 | 打开画板的 Tweaks，实时调整设计提供的颜色、间距或主题参数 |
-| 和 Codex 继续改 | 选中元素写批注，告诉 Codex 读取批注并改稿。画板版本发生变化时会拒绝过期写入 |
-| 交付 | 在「分享 → 导出」保存 HTML、1×/2× PNG、合并 PDF 或整个项目的 ZIP |
+Drag the title into place. Select the poster background and pin the comment “Change the background to bright orange.” Then send this follow-up.
 
-支持内嵌画布的宿主可在侧栏打开。使用 CLI 时可以说「用浏览器打开 Open Design」。PNG 和 PDF 渲染需要本机有 Chrome、Chromium 或 Edge。
+> Apply my comment. Keep the title where I moved it.
 
-## 本地体验
+Use the side panel in a compatible desktop host, or ask Codex to open the canvas in a browser. Drag a title bar to move a board, double-click text to edit it, or select an element to comment. Export an HTML page, PNG, PDF or project ZIP. Raster and PDF exports require Chrome, Chromium or Edge.
 
-本地测试台提供一组旅行海报和路线卡，不接入 Codex 也能试用。准备 Git、Node.js 20+、npm 和 Bash，在终端运行以下命令。
+## Examples
+
+Open the [editable HTML files and prompts](examples/README.md) in Codex. The four artboards work offline.
+
+[![Daymark travel website, Petal music player, FLUX poster and festival pass](docs/examples.png)](examples/README.md)
+
+## Local lab
+
+To try the included sample projects without a Codex account, use Git, Bash and Node.js 20+.
 
 ```sh
 git clone https://github.com/ltsg123/open-design.git
@@ -63,20 +66,14 @@ npm run build
 npm run lab
 ```
 
-打开 [Open Design Lab](http://127.0.0.1:7458/)，试试拖动海报、双窗口加入和窄屏操作。Mac 上也可以双击[启动画布测试台](启动画布测试台.command)。测试项目、截图和反馈单独保存在 `data/canvas-lab/`，分享只生成本机预览。
+Open [the local lab](http://127.0.0.1:7458/). Lab projects, screenshots and reports stay in `data/canvas-lab/`. Lab previews only work locally.
 
-## 数据和分享
+## Privacy and contributions
 
-[隐私政策](docs/privacy.md) · [使用条款](docs/terms.md) · [使用支持](docs/support.md)
+[Privacy policy](docs/privacy.md) · [Terms of use](docs/terms.md) · [Support](docs/support.md)
 
-- 画稿默认保存在本机。Codex 可通过 MCP 读取画板内容、选区和批注。模型处理遵循宿主设置，HTML 引用的外部资源可能发起网络请求。
-- **没有默认发布地址。** 需要公开链接时，在「分享 → 共享」填写自己的 HTTPS 接口，核对目标后再发布。快照包含各页可见画板的 HTML 和脚本。普通分享可以只导出文件。[自建发布指南](docs/publishing.md)
-- 自动更新检查只请求 GitHub 的最新发行信息，可在[开发设置](docs/development.md)中关闭。产品反馈可离线保存为 Markdown。提交到 [GitHub Issues](https://github.com/ltsg123/open-design/issues/new) 的内容公开可见，请先脱敏。
+Projects are stored locally. Codex can read artboard content and annotations through MCP. Host data policies apply, and external resources in HTML may make network requests. Publishing has no default endpoint. Only publish to a trusted HTTPS service after reviewing the visible boards across all pages, including their HTML and scripts. See [configuration](docs/development.md) to disable GitHub release checks.
 
-## 参与开发
+Run `npm test` with Chrome or Chromium before contributing. Keep customer data and credentials out of [public issues](https://github.com/ltsg123/open-design/issues). See [security notes](SECURITY.md) and the [MIT license](LICENSE).
 
-运行 `npm test` 做完整回归，需要 Chrome 或 Chromium。提交界面改动时，请补上首次创建和重新进入项目时的操作用例。
-
-[开发指南与 MCP 工具](docs/development.md) · [回归用例](docs/画布回归.md) · [安全说明](SECURITY.md) · [MIT 许可](LICENSE)
-
-本项目由 [ltsg123/open-design](https://github.com/ltsg123/open-design) 独立维护，与 [nexu-io/open-design](https://github.com/nexu-io/open-design) 无关联。
+Independently maintained by [ltsg123/open-design](https://github.com/ltsg123/open-design). Unaffiliated with [nexu-io/open-design](https://github.com/nexu-io/open-design).
