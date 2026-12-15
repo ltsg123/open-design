@@ -28629,10 +28629,10 @@ var require_PDFDocument = __commonJS({
           var key = core_1.PDFName.of("Producer");
           this.getInfoDict().set(key, core_1.PDFHexString.fromText(producer));
         };
-        PDFDocument2.prototype.setLanguage = function(language) {
-          utils_1.assertIs(language, "language", ["string"]);
+        PDFDocument2.prototype.setLanguage = function(language2) {
+          utils_1.assertIs(language2, "language", ["string"]);
           var key = core_1.PDFName.of("Lang");
-          this.catalog.set(key, core_1.PDFString.of(language));
+          this.catalog.set(key, core_1.PDFString.of(language2));
         };
         PDFDocument2.prototype.setCreationDate = function(creationDate) {
           utils_1.assertIs(creationDate, "creationDate", [[Date, "Date"]]);
@@ -33808,7 +33808,7 @@ var require_websocket_server = __commonJS({
 });
 
 // package.json
-var version = "1.3.13";
+var version = "1.4.0";
 var package_default = {
   name: "open-design",
   private: true,
@@ -44230,7 +44230,7 @@ body[data-surface="stone"] { --bg: #F0EEE6; --surface: #FAF9F5; --ink: #1F1E1B; 
 body[data-surface="dark"] { --bg: #1B1A18; --surface: #262522; --ink: #F3F1EA; --muted: #B5B2A8; --border: rgba(255,255,255,0.12); }`;
 function starterDocument(title, values, bodyCss, bodyHtml) {
   const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>${title}</title>
@@ -45327,6 +45327,10 @@ import { createHash as createHash2 } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+function terminalText(english, chinese) {
+  const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
+  return /^zh(?:[-_.]|$)/i.test(locale) ? chinese : english;
+}
 var runtimeFiles = ["bin/design-canvas-mcp.mjs", "assets/mcp-app.html"];
 function isVersion(value) {
   return typeof value === "string" && value.length <= 32 && /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value) && value.split(".").map(Number).every(Number.isSafeInteger);
@@ -45352,17 +45356,17 @@ async function checkStartup(entryPoint, version3, dataDir) {
   const exited = new Promise((resolve) => child.once("close", resolve));
   try {
     await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error("\u65B0\u7248\u753B\u5E03\u542F\u52A8\u8D85\u65F6\u3002")), 12e3);
+      timeout = setTimeout(() => reject(new Error(terminalText("The updated canvas timed out while starting.", "\u65B0\u7248\u753B\u5E03\u542F\u52A8\u8D85\u65F6\u3002"))), 12e3);
       child.once("error", reject);
       child.stdin.once("error", reject);
-      child.once("close", () => reject(new Error("\u65B0\u7248\u753B\u5E03\u542F\u52A8\u5931\u8D25\u3002")));
+      child.once("close", () => reject(new Error(terminalText("The updated canvas failed to start.", "\u65B0\u7248\u753B\u5E03\u542F\u52A8\u5931\u8D25\u3002"))));
       lines.on("line", (line) => {
         try {
           const message = JSON.parse(line);
           if (message.id === 1 && message.result?.serverInfo?.name === "design-canvas" && message.result.serverInfo.version === version3) {
             resolve();
           } else if (message.id === 1) {
-            reject(new Error("\u65B0\u7248\u753B\u5E03\u7684\u542F\u52A8\u7248\u672C\u6821\u9A8C\u5931\u8D25\u3002"));
+            reject(new Error(terminalText("The updated canvas returned an unexpected version.", "\u65B0\u7248\u753B\u5E03\u7684\u542F\u52A8\u7248\u672C\u6821\u9A8C\u5931\u8D25\u3002")));
           }
         } catch (error2) {
           reject(error2);
@@ -45387,7 +45391,7 @@ function hashes(contents) {
 async function verifiedEntry(directory) {
   const contents = await Promise.all(runtimeFiles.map((name) => fs3.readFile(path3.join(directory, name))));
   if (hashes(contents) !== await fs3.readFile(path3.join(directory, "hashes"), "utf8")) {
-    throw new Error("\u753B\u5E03\u7A0B\u5E8F\u6821\u9A8C\u5931\u8D25\u3002");
+    throw new Error(terminalText("Canvas verification failed.", "\u753B\u5E03\u7A0B\u5E8F\u6821\u9A8C\u5931\u8D25\u3002"));
   }
   return path3.join(directory, runtimeFiles[0]);
 }
@@ -45408,13 +45412,13 @@ async function isVersionReady(base2, version3) {
 }
 async function installVersion(base2, version3, contents) {
   if (!isVersion(version3) || contents.length !== runtimeFiles.length || contents.some((file) => !file?.length)) {
-    throw new Error("\u753B\u5E03\u5B89\u88C5\u5305\u7F3A\u5C11\u7248\u672C\u6216\u7A0B\u5E8F\u6587\u4EF6\u3002");
+    throw new Error(terminalText("Missing version or runtime files.", "\u753B\u5E03\u5B89\u88C5\u5305\u7F3A\u5C11\u7248\u672C\u6216\u7A0B\u5E8F\u6587\u4EF6\u3002"));
   }
   const versions = path3.join(base2, "versions");
   await fs3.mkdir(versions, { recursive: true });
   const [highest] = await installedVersions(base2);
   if (highest && compareVersions(version3, highest) < 0) {
-    throw new Error("\u5DF2\u5B89\u88C5\u66F4\u9AD8\u7248\u672C\u7684 Open Design\u3002");
+    throw new Error(terminalText("A newer version of Open Design is already installed.", "\u5DF2\u5B89\u88C5\u66F4\u9AD8\u7248\u672C\u7684 Open Design\u3002"));
   }
   const directory = path3.join(versions, version3);
   const manifest = hashes(contents);
@@ -45425,7 +45429,7 @@ async function installVersion(base2, version3, contents) {
       return false;
     }
     if (await fs3.readFile(path3.join(directory, "hashes"), "utf8") !== manifest) {
-      throw new Error("\u540C\u4E00\u7248\u672C\u7684\u753B\u5E03\u7A0B\u5E8F\u5185\u5BB9\u4E0D\u4E00\u81F4\u3002");
+      throw new Error(terminalText("A different build of this version is already installed.", "\u540C\u4E00\u7248\u672C\u7684\u753B\u5E03\u7A0B\u5E8F\u5185\u5BB9\u4E0D\u4E00\u81F4\u3002"));
     }
     return true;
   }
@@ -45472,7 +45476,7 @@ async function launch() {
       console.error("Open Design " + version3 + ": " + error2.message);
     }
   }
-  throw new Error("\u627E\u4E0D\u5230\u53EF\u542F\u52A8\u7684 Open Design\u3002\u8BF7\u91CD\u65B0\u5B89\u88C5\u3002");
+  throw new Error(terminalText("No working version of Open Design was found. Reinstall the plugin.", "\u627E\u4E0D\u5230\u53EF\u542F\u52A8\u7684 Open Design\u3002\u8BF7\u91CD\u65B0\u5B89\u88C5\u3002"));
 }
 if (path3.basename(fileURLToPath(import.meta.url)) === "launcher.mjs" && process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   launch().catch((error2) => {
@@ -45620,18 +45624,530 @@ async function renderBoardFiles(boards, format, render, archivePng) {
   return pdf ? pdf.save() : zipSync(files);
 }
 
+// src/messages.ts
+var zhCN = {
+  " copy": " \u526F\u672C",
+  "# Open Design feedback\n\nPlugin version {0}\n\n{1}\n": "# Open Design \u4F7F\u7528\u53CD\u9988\n\n\u63D2\u4EF6\u7248\u672C\uFF1A{0}\n\n{1}\n",
+  "Absolute": "\u7EDD\u5BF9",
+  "Actions": "\u64CD\u4F5C\u83DC\u5355",
+  "Add a comment\u2026": "\u5199\u4E0B\u6279\u6CE8\u2026",
+  "Add a visible artboard first.": "\u8BF7\u5148\u6DFB\u52A0\u53EF\u89C1\u753B\u677F\u3002",
+  "Add comment": "\u6DFB\u52A0\u6279\u6CE8",
+  "Add sticky note (S)": "\u6DFB\u52A0\u4FBF\u7B7E (S)",
+  "Add text (T)": "\u6DFB\u52A0\u6587\u5B57 (T)",
+  "Advanced": "\u9AD8\u7EA7",
+  "Align left": "\u5DE6\u5BF9\u9F50",
+  "Align right": "\u53F3\u5BF9\u9F50",
+  "Alignment": "\u5BF9\u9F50",
+  "Alignment: mixed": "\u5BF9\u9F50\u65B9\u5F0F\u4E0D\u4E00\u81F4",
+  "All": "\u5168\u90E8",
+  "All comments": "\u5168\u90E8\u8BC4\u8BBA",
+  "Alpha": "\u900F\u660E\u5EA6",
+  "Alpha percent": "\u900F\u660E\u5EA6\u767E\u5206\u6BD4",
+  "Appearance": "\u5916\u89C2",
+  "Apply": "\u5E94\u7528",
+  "Apply code changes (\u2318S)": "\u5E94\u7528\u5143\u7D20\u4EE3\u7801\u4FEE\u6539 (\u2318S)",
+  "Apply style": "\u5E94\u7528\u6837\u5F0F",
+  "Arrow": "\u7BAD\u5934",
+  "Arrow (\u21E7L)": "\u7BAD\u5934 (\u21E7L)",
+  "Artboard": "\u753B\u677F",
+  "Artboard preview": "\u753B\u677F\u9884\u89C8",
+  "Artboard {0}": "\u753B\u677F {0}",
+  "Ask AI to update the artboard": "\u53D1\u7ED9 AI \u540C\u6B65\u4FEE\u6539\u753B\u677F",
+  "Ask your assistant to design a page in chat to open this canvas.": "\u753B\u5E03\u9700\u8981\u7531 AI \u5E94\u7528\u6253\u5F00\uFF1A\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI \u8BBE\u8BA1\u4E00\u4E2A\u9875\u9762\u5373\u53EF\u3002",
+  "Automatic": "\u8DDF\u968F\u7CFB\u7EDF",
+  "Back": "\u8FD4\u56DE",
+  "Black": "\u9ED1\u4F53",
+  "Block": "\u5757",
+  "Blue": "\u84DD\u8272",
+  "Bold": "\u7C97\u4F53",
+  "Border": "\u8FB9\u6846",
+  "Border color": "\u8FB9\u6846\u989C\u8272",
+  "Border width": "\u8FB9\u6846\u5BBD\u5EA6",
+  "Border width and color": "\u8FB9\u6846\u7C97\u7EC6\u4E0E\u989C\u8272",
+  "Bring to front": "\u7F6E\u4E8E\u9876\u5C42",
+  "Bulleted list": "\u65E0\u5E8F\u5217\u8868",
+  "Cancel": "\u53D6\u6D88",
+  "Cancel (Esc)": "\u53D6\u6D88 (Esc)",
+  "Cancel comment": "\u53D6\u6D88\u6279\u6CE8",
+  "Cannot convert this selection to a vector. Use Copy as PNG.": "\u6240\u9009\u5185\u5BB9\u65E0\u6CD5\u8F6C\u6362\u4E3A\u77E2\u91CF\u56FE\uFF0C\u8BF7\u4F7F\u7528 Copy as PNG",
+  "Cannot copy the image to the clipboard": "\u65E0\u6CD5\u5199\u5165\u56FE\u7247\u526A\u8D34\u677F",
+  "Cannot create a canvas": "\u65E0\u6CD5\u65B0\u5EFA\u753B\u5E03",
+  "Cannot read this canvas": "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u5757\u753B\u5E03",
+  "Cannot reveal this file": "\u65E0\u6CD5\u5728 Finder \u4E2D\u6253\u5F00",
+  "Cannot write to the clipboard": "\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F",
+  "Canvas": "\u753B\u5E03",
+  "Canvas comment": "\u753B\u5E03\u6279\u6CE8",
+  "Canvas text": "\u753B\u5E03\u6587\u5B57",
+  "Card": "\u5361\u7247",
+  "Center": "\u5C45\u4E2D",
+  "Center horizontally": "\u6C34\u5E73\u5C45\u4E2D",
+  "Choose artboards to export": "\u9009\u62E9\u5BFC\u51FA\u7684\u753B\u677F",
+  "Choose artboards to include": "\u9009\u62E9\u5305\u542B\u7684\u753B\u677F",
+  "Class": "\u7C7B\u540D",
+  "Clear endpoint": "\u6E05\u9664\u5730\u5740",
+  "Clear fill": "\u6E05\u9664\u586B\u5145",
+  "Cleared the endpoint for this window": "\u5DF2\u6E05\u9664\u5F53\u524D\u7A97\u53E3\u7684\u5730\u5740",
+  "Click any element in the design to edit it here.": "\u9009\u62E9\u8BBE\u8BA1\u4E2D\u7684\u5143\u7D20\uFF0C\u5728\u8FD9\u91CC\u7F16\u8F91\u3002",
+  "Click any element in the design to edit its code here.": "\u9009\u62E9\u8BBE\u8BA1\u4E2D\u7684\u5143\u7D20\uFF0C\u5728\u8FD9\u91CC\u7F16\u8F91\u4EE3\u7801\u3002",
+  "Click the canvas to place a note and type": "\u70B9\u51FB\u753B\u5E03\u653E\u7F6E\u4FBF\u7B7E\u5E76\u76F4\u63A5\u8F93\u5165",
+  "Click the canvas to type": "\u70B9\u51FB\u753B\u5E03\u76F4\u63A5\u8F93\u5165\u6587\u5B57",
+  "Clipboard unavailable. You can still paste inside this canvas.": "\u7CFB\u7EDF\u526A\u8D34\u677F\u5199\u5165\u5931\u8D25\uFF0C\u4ECD\u53EF\u5728\u5F53\u524D\u753B\u5E03\u5185\u7C98\u8D34",
+  "Close": "\u5173\u95ED",
+  "Close comment": "\u5173\u95ED\u6279\u6CE8",
+  "Close comments": "\u5173\u95ED\u8BC4\u8BBA",
+  "Close feedback": "\u5173\u95ED\u53CD\u9988",
+  "Close sharing": "\u5173\u95ED\u5206\u4EAB",
+  "Close update": "\u5173\u95ED\u66F4\u65B0\u63D0\u793A",
+  "Code": "\u4EE3\u7801",
+  "Collapse inspector": "\u6536\u8D77\u68C0\u89C6\u5668",
+  "Color": "\u989C\u8272",
+  "Columns": "\u5217",
+  "Comment": "\u6279\u6CE8",
+  "Comment on this note": "\u5BF9\u6B64\u4FBF\u7B7E\u6DFB\u52A0\u6279\u6CE8",
+  "Comment saved. Ask your assistant to read the canvas comments in chat.": "\u8FD9\u91CC\u4E0D\u80FD\u76F4\u63A5\u53D1\u56DE\u5BF9\u8BDD\uFF1A\u6279\u6CE8\u5DF2\u4FDD\u5B58\uFF0C\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI\u300C\u770B\u770B\u753B\u5E03\u6279\u6CE8\u300D\u5373\u53EF",
+  "Content": "\u5185\u5BB9",
+  "Copied": "\u5DF2\u590D\u5236",
+  "Copied HTML": "\u5DF2\u590D\u5236 HTML",
+  "Copied PNG image": "\u5DF2\u590D\u5236 PNG \u56FE\u7247",
+  "Copied SVG": "\u5DF2\u590D\u5236 SVG",
+  "Copied SVG source": "\u5DF2\u590D\u5236 SVG \u6E90\u7801",
+  "Copied artboard link": "\u5DF2\u590D\u5236\u753B\u677F\u94FE\u63A5",
+  "Copied code": "\u5DF2\u590D\u5236\u4EE3\u7801",
+  "Copied element properties": "\u5DF2\u590D\u5236\u5143\u7D20\u5C5E\u6027",
+  "Copied local link": "\u5DF2\u590D\u5236\u672C\u673A\u94FE\u63A5",
+  "Copied page link": "\u5DF2\u590D\u5236\u9875\u9762\u94FE\u63A5",
+  "Copied public link": "\u5DF2\u590D\u5236\u516C\u5F00\u94FE\u63A5",
+  "Copy": "\u590D\u5236",
+  "Copy as HTML": "\u590D\u5236\u4E3A HTML",
+  "Copy as PNG": "\u590D\u5236\u4E3A PNG",
+  "Copy as SVG": "\u590D\u5236\u4E3A SVG",
+  "Copy failed": "\u590D\u5236\u5931\u8D25",
+  "Copy failed. Check clipboard access.": "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u526A\u8D34\u677F\u6743\u9650",
+  "Copy link to artboard": "\u590D\u5236\u753B\u677F\u94FE\u63A5",
+  "Copy link to page": "\u590D\u5236\u9875\u9762\u94FE\u63A5",
+  "Copy properties": "\u590D\u5236\u5C5E\u6027",
+  "Copy the URL to open GitHub Issues in your browser": "\u590D\u5236\u5730\u5740\uFF0C\u5728\u6D4F\u89C8\u5668\u6253\u5F00 GitHub Issues",
+  "Copy the download URL and open it in your browser": "\u590D\u5236\u4E0B\u8F7D\u5730\u5740\uFF0C\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00",
+  "Copying {0}\u2026": "\u6B63\u5728\u590D\u5236 {0}\u2026",
+  "Corner radius": "\u5706\u89D2",
+  "Could not connect to the canvas service. Try again.": "\u65E0\u6CD5\u8FDE\u63A5\u753B\u5E03\u670D\u52A1\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "Could not create a canvas": "\u65B0\u5EFA\u753B\u5E03\u5931\u8D25",
+  "Could not load the canvas": "\u8BFB\u53D6\u753B\u5E03\u5931\u8D25",
+  "Could not prepare the artboard file": "\u65E0\u6CD5\u751F\u6210\u753B\u677F\u6587\u4EF6",
+  "Could not publish the preview": "\u53D1\u5E03\u9884\u89C8\u94FE\u63A5\u5931\u8D25",
+  "Could not save the export": "\u65E0\u6CD5\u4FDD\u5B58\u5BFC\u51FA\u6587\u4EF6",
+  "Could not save. The canvas lost its connection to the local service.": "\u4FDD\u5B58\u5931\u8D25\uFF1A\u753B\u5E03\u4E0E\u672C\u5730\u670D\u52A1\u65AD\u5F00\u4E86",
+  "Could not send the comment to chat": "\u53D1\u9001\u5230\u5BF9\u8BDD\u5931\u8D25",
+  "Create and copy local link": "\u751F\u6210\u5E76\u590D\u5236\u672C\u673A\u94FE\u63A5",
+  "Current Open Design version": "Open Design \u5F53\u524D\u7248\u672C",
+  "Custom": "\u81EA\u5B9A\u4E49",
+  "Custom publishing": "\u81EA\u5B9A\u4E49\u53D1\u5E03",
+  "Cut": "\u526A\u5207",
+  "Dashed": "\u865A\u7EBF",
+  "Default yellow": "\u9ED8\u8BA4\u9EC4",
+  "Delete": "\u5220\u9664",
+  "Delete artboard": "\u5220\u9664\u753B\u677F",
+  "Delete comment": "\u5220\u9664\u8BC4\u8BBA",
+  "Delete note": "\u5220\u9664\u4FBF\u7B7E",
+  "Delete page": "\u5220\u9664\u9875\u9762",
+  "Delete shape": "\u5220\u9664\u56FE\u5F62",
+  "Delete text": "\u5220\u9664\u6587\u5B57",
+  "Describe a design in chat to see it here, or start with a blank canvas.": "\u5728\u5BF9\u8BDD\u91CC\u63CF\u8FF0\u4F60\u60F3\u8BBE\u8BA1\u7684\u9875\u9762\uFF0CAI \u4F1A\u628A\u65B9\u6848\u753B\u5230\u8FD9\u91CC\u3002\u4E5F\u53EF\u4EE5\u5148\u5EFA\u4E00\u5757\u7A7A\u767D\u753B\u5E03\u3002",
+  "Desktop": "\u684C\u9762",
+  "Destination": "\u76EE\u6807",
+  "Detach instance": "\u5206\u79BB\u5B9E\u4F8B",
+  "Direction": "\u65B9\u5411",
+  "Disconnected. Changes will not be saved. Ask your assistant to reopen the canvas.": "\u753B\u5E03\u5DF2\u65AD\u5F00\uFF0C\u6539\u52A8\u4E0D\u4F1A\u4FDD\u5B58\u3002\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI \u91CD\u65B0\u6253\u5F00\u753B\u5E03\u5373\u53EF\u6062\u590D\u3002",
+  "Document for printing and sharing": "\u9002\u5408\u6253\u5370\u548C\u5206\u4EAB\u7684\u6587\u6863",
+  "Done (Enter)": "\u5B8C\u6210 (Enter)",
+  "Dotted": "\u70B9\u7EBF",
+  "Double-click to rename artboard": "\u53CC\u51FB\u91CD\u547D\u540D\u753B\u677F",
+  "Double-click to type": "\u53CC\u51FB\u8F93\u5165",
+  "Download failed. Try again.": "\u4E0B\u8F7D\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "Drag to create a blank artboard": "\u6309\u4F4F\u62D6\u62FD\u521B\u5EFA\u7A7A\u767D\u753B\u677F",
+  "Drag to draw": "\u6309\u4F4F\u81EA\u7531\u6D82\u9E26",
+  "Drag to draw a line": "\u6309\u4F4F\u62D6\u62FD\u7ED8\u5236\u7EBF\u6761",
+  "Drag to draw a rectangle": "\u6309\u4F4F\u62D6\u62FD\u7ED8\u5236\u77E9\u5F62",
+  "Drag to draw an arrow": "\u6309\u4F4F\u62D6\u62FD\u7ED8\u5236\u7BAD\u5934",
+  "Drag to draw an oval": "\u6309\u4F4F\u62D6\u62FD\u7ED8\u5236\u692D\u5706",
+  "Drag to pan or scroll with two fingers": "\u62D6\u62FD\u5E73\u79FB\u753B\u5E03 \xB7 \u53CC\u6307\u6EDA\u52A8\u6216\u6309\u4F4F Space \u62D6\u62FD",
+  "Drawing": "\u624B\u7ED8",
+  "Drawing actions": "\u753B\u7B14\u64CD\u4F5C",
+  "Drawing options": "\u753B\u7B14\u9009\u9879",
+  "Duplicate": "\u521B\u5EFA\u526F\u672C",
+  "Duplicate (\u2318D)": "\u590D\u5236 (\u2318D)",
+  "Dynamic templates were not expanded": "\u52A8\u6001\u6A21\u677F\u672A\u5C55\u5F00",
+  "EDIT": "\u7F16\u8F91",
+  "Edit comment": "\u7F16\u8F91\u6279\u6CE8",
+  "Edit note text": "\u7F16\u8F91\u4FBF\u7B7E\u5185\u5BB9",
+  "Edit note title": "\u7F16\u8F91\u4FBF\u7B7E\u6807\u9898",
+  "Effects": "\u6548\u679C",
+  "Element: {0} {1}{2}": "\u5143\u7D20: {0} {1}{2}",
+  "Elevated": "\u6D6E\u8D77",
+  "Empty": "\u7A7A",
+  "End": "\u7EC8\u70B9",
+  "Endpoint cleared": "\u5730\u5740\u5DF2\u6E05\u9664",
+  "Endpoint saved": "\u5DF2\u4FDD\u5B58\u5730\u5740",
+  "Enter a public HTTPS URL without credentials, query parameters or fragments.": "\u8BF7\u586B\u516C\u7F51 HTTPS \u63A5\u53E3\u5730\u5740\uFF0C\u4E0D\u542B\u8D26\u53F7\u3001\u53C2\u6570\u6216\u951A\u70B9\u3002",
+  "Enter a publishing endpoint": "\u8BF7\u586B\u5199\u53D1\u5E03\u5730\u5740",
+  "Exit full screen": "\u9000\u51FA\u5168\u5C4F",
+  "Expand layers": "\u5C55\u5F00\u5185\u90E8\u56FE\u5C42\u6811",
+  "Export": "\u5BFC\u51FA",
+  "Export artboard": "\u5BFC\u51FA\u753B\u677F",
+  "Export artboard \xB7 {0}": "\u5BFC\u51FA\u753B\u677F \xB7 {0}",
+  "Export canceled": "\u5DF2\u53D6\u6D88\u5BFC\u51FA",
+  "Export failed": "\u5BFC\u51FA\u5931\u8D25",
+  "Export {0} as PDF": "\u5BFC\u51FA {0} \u5F20\u4E3A PDF",
+  "Export {0} of {1} as PNG": "\u5BFC\u51FA {0}/{1} \u5F20 PNG",
+  "Exported {0}": "\u5DF2\u5BFC\u51FA {0}",
+  "Exported. You can share the Markdown file with the plugin maintainer.": "\u5DF2\u5BFC\u51FA\uFF0C\u8BF7\u628A Markdown \u6587\u4EF6\u53D1\u7ED9\u63D2\u4EF6\u5206\u4EAB\u4EBA\u3002",
+  "Extra bold": "\u7279\u7C97",
+  "Extra large": "\u7279\u5927",
+  "Extra light": "\u7279\u7EC6",
+  "Feedback": "\u53CD\u9988",
+  "File": "\u6587\u4EF6",
+  "File format": "\u6587\u4EF6\u683C\u5F0F",
+  "File not saved. Try again or copy your feedback.": "\u6587\u4EF6\u5C1A\u672A\u4FDD\u5B58\uFF0C\u53EF\u91CD\u8BD5\u6216\u590D\u5236\u53CD\u9988\u6587\u5B57\u3002",
+  "Fill": "\u586B\u5145",
+  "Fill and stroke swapped": "\u5DF2\u4EA4\u6362\u586B\u5145\u4E0E\u63CF\u8FB9",
+  "Fill color": "\u586B\u5145\u80CC\u666F\u8272",
+  "Fit": "\u9002\u5E94",
+  "Fit artboards": "\u663E\u793A\u5168\u90E8\u753B\u677F",
+  "Fixed": "\u56FA\u5B9A",
+  "Flex": "\u5F39\u6027",
+  "Flip horizontal": "\u6C34\u5E73\u7FFB\u8F6C",
+  "Flip vertical": "\u5782\u76F4\u7FFB\u8F6C",
+  "Float": "\u60AC\u6D6E",
+  "Focus on one artboard": "\u5355\u753B\u677F\u805A\u7126\u89C6\u56FE",
+  "Font": "\u5B57\u4F53",
+  "Font size": "\u5B57\u53F7",
+  "Font: {0}": "\u5B57\u4F53\uFF1A{0}",
+  "Form controls are static": "\u8868\u5355\u63A7\u4EF6\u4EC5\u4FDD\u7559\u9759\u6001\u5916\u89C2",
+  "Full page": "\u6574\u7A3F",
+  "Full screen": "\u5168\u5C4F",
+  "Gap": "\u95F4\u8DDD",
+  "GitHub issues are public. Keep private designs, secrets and customer data out of your report. You can also save feedback offline.": "GitHub Issue \u4F1A\u516C\u5F00\u663E\u793A\u3002\u8BF7\u52FF\u63D0\u4EA4\u79C1\u4EBA\u753B\u7A3F\u3001\u5BC6\u94A5\u6216\u5BA2\u6237\u8D44\u6599\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u4FDD\u5B58\u79BB\u7EBF\u53CD\u9988\u3002",
+  "Gray": "\u7070\u8272",
+  "Green": "\u7EFF\u8272",
+  "Grid": "\u7F51\u683C",
+  "Group": "\u7F16\u7EC4",
+  "Group, \u201C{0}\u201D selected": "\u5DF2\u9009\u4E2D\u7EC4\u201C{0}\u201D",
+  "Grow": "\u4F38\u5C55",
+  "Height": "\u9AD8\u5EA6",
+  "Hex color": "\u5341\u516D\u8FDB\u5236\u8272\u503C",
+  "Hide artboard": "\u9690\u85CF\u753B\u677F",
+  "Hue": "\u8272\u76F8",
+  "Hug": "\u9002\u5E94",
+  "Huge": "\u8D85\u5927",
+  "Image": "\u56FE\u7247",
+  "Image scale": "\u56FE\u7247\u6BD4\u4F8B",
+  "Imported {0} of {1} artboards. {2}.": "\u5DF2\u5BFC\u5165 {0}/{1} \u5F20\u753B\u677F\u3002{2}\u3002",
+  "In Codex, ask \u201CUpdate the Open Design plugin marketplace.\u201D": "\u5728 Codex \u5BF9\u8BDD\u91CC\u53D1\u9001\u300C\u66F4\u65B0 Open Design \u63D2\u4EF6\u5E02\u573A\u300D\u3002",
+  "In Figma, choose Copy/Paste as \u2192 Copy as SVG, then paste here.": "\u8BF7\u5728 Figma \u9009\u62E9 Copy/Paste as \u2192 Copy as SVG\uFF0C\u518D\u7C98\u8D34",
+  "Ink": "\u58A8\u8272",
+  "Inline": "\u884C\u5185",
+  "Inspector": "\u68C0\u89C6\u5668",
+  "Invalid token. Check for spaces.": "\u4EE4\u724C\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u5305\u542B\u7A7A\u683C\u3002",
+  "Issue or suggestion": "\u95EE\u9898\u6216\u5EFA\u8BAE",
+  "Italic": "\u659C\u4F53",
+  "Just now": "\u521A\u521A",
+  "Justify": "\u4E24\u7AEF\u5BF9\u9F50",
+  "Language": "\u754C\u9762\u8BED\u8A00",
+  "Large": "\u5927",
+  "Layout": "\u5E03\u5C40",
+  "Layout guides": "\u5E03\u5C40\u53C2\u8003\u7EBF",
+  "Left": "\u5DE6",
+  "Letter spacing": "\u5B57\u95F4\u8DDD",
+  "Light": "\u8F7B",
+  "Line": "\u7EBF\u6761",
+  "Line (L)": "\u7EBF\u6761 (L)",
+  "Line height": "\u884C\u9AD8",
+  "Line style": "\u7EBF\u578B",
+  "Link": "\u94FE\u63A5",
+  "Link copied": "\u5DF2\u590D\u5236\u94FE\u63A5",
+  "Link ready": "\u5DF2\u751F\u6210\u94FE\u63A5",
+  "Link target": "\u94FE\u63A5\u76EE\u6807",
+  "Link to artboard: None": "\u8DF3\u8F6C\u753B\u677F\uFF1A\u65E0",
+  "List": "\u5217\u8868",
+  "List style": "\u5217\u8868\u6837\u5F0F",
+  "List: {0}": "\u5217\u8868\uFF1A{0}",
+  "Local link": "\u672C\u673A\u94FE\u63A5",
+  "Local preview": "\u672C\u673A\u6A21\u62DF\u53D1\u5E03",
+  "Lock": "\u9501\u5B9A",
+  "Lock position": "\u9501\u5B9A\u4F4D\u7F6E",
+  "ME": "\u6211",
+  "Make lists one text at a time": "\u8BF7\u4E00\u6B21\u4E3A\u4E00\u6BB5\u6587\u5B57\u8BBE\u7F6E\u5217\u8868",
+  "Mark as resolved": "\u6807\u8BB0\u5DF2\u89E3\u51B3",
+  "Medium": "\u4E2D\u7B49",
+  "Min height": "\u6700\u5C0F\u9AD8\u5EA6",
+  "Mixed": "\u6DF7\u5408",
+  "Mobile": "\u624B\u673A",
+  "More formats and apps": "\u66F4\u591A\u683C\u5F0F\u548C\u5E94\u7528",
+  "More shapes": "\u66F4\u591A\u5F62\u72B6",
+  "Move to first": "\u79FB\u5230\u5F00\u5934",
+  "Move to last": "\u79FB\u5230\u672B\u5C3E",
+  "Move {0} endpoint": "\u79FB\u52A8{0}\u7AEF\u70B9",
+  "New artboard (A)": "\u65B0\u5EFA\u753B\u677F (A)",
+  "New blank canvas": "\u65B0\u5EFA\u7A7A\u767D\u753B\u5E03\u9879\u76EE",
+  "New canvas": "\u65B0\u5EFA\u753B\u5E03",
+  "New canvas {0}": "\u65B0\u8BBE\u8BA1\u753B\u5E03 {0}",
+  "New page": "\u65B0\u5EFA\u9875\u9762",
+  "New version": "\u6709\u65B0\u7248",
+  "Next artboard": "\u4E0B\u4E00\u5F20\u753B\u677F",
+  "No border": "\u65E0\u8FB9\u6846",
+  "No canvas yet": "\u8FD8\u6CA1\u6709\u753B\u5E03",
+  "No comments yet": "\u6682\u65E0\u8BC4\u8BBA",
+  "No graphic to copy in this layer": "\u6240\u9009\u56FE\u5C42\u6CA1\u6709\u53EF\u590D\u5236\u7684\u56FE\u5F62",
+  "No theme styles": "\u6CA1\u6709\u4E3B\u9898\u6837\u5F0F",
+  "No tweaks yet. Ask your assistant to add color and spacing controls to this artboard.": "\u8FD9\u4E2A\u753B\u677F\u8FD8\u6CA1\u6709\u53EF\u8C03\u53C2\u6570\u3002\u53EF\u4EE5\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI \u52A0\u4E0A\uFF0C\u4F8B\u5982\u300C\u7ED9\u8FD9\u4E2A\u753B\u677F\u52A0\u4E0A\u4E3B\u9898\u8272\u548C\u95F4\u8DDD\u7684 Tweaks\u300D\u3002",
+  "None": "\u65E0",
+  "Note style": "\u4FBF\u7B7E\u6837\u5F0F",
+  "Note \u201C": "\u4FBF\u7B7E\u201C",
+  "Nothing selected": "\u672A\u9009\u4E2D\u5BF9\u8C61",
+  "Numbered list": "\u6709\u5E8F\u5217\u8868",
+  "Off": "\u5173",
+  "Offline feedback": "\u79BB\u7EBF\u53CD\u9988",
+  "Offset": "\u504F\u79FB",
+  "Offset ": "\u504F\u79FB",
+  "On": "\u5F00",
+  "Opacity": "\u4E0D\u900F\u660E\u5EA6",
+  "Open": "\u672A\u89E3\u51B3",
+  "Open Design projects": "Open Design \u9879\u76EE",
+  "Open Design {0} is available": "Open Design {0} \u5DF2\u53D1\u5E03",
+  "Open a GitHub issue": "\u5728 GitHub \u53CD\u9988",
+  "Open canvas": "\u6253\u5F00\u753B\u5E03",
+  "Open canvas in side panel": "\u5728\u4FA7\u680F\u6253\u5F00\u753B\u5E03",
+  "Open existing canvas": "\u6253\u5F00\u5DF2\u6709\u753B\u5E03",
+  "Open link": "\u6253\u5F00\u94FE\u63A5",
+  "Optional title": "\u53EF\u9009\u6807\u9898",
+  "Orange": "\u6A59\u8272",
+  "Oval": "\u692D\u5706",
+  "Oval (O)": "\u692D\u5706 (O)",
+  "PLAY": "\u64AD\u653E",
+  "Padding": "\u5185\u8FB9\u8DDD",
+  "Paginated onto A4 pages (.pdf)": "\u6309 A4 \u7EB8\u5F20\u5206\u9875 (.pdf)",
+  "Pan (H or hold Space and drag)": "\u6293\u624B\u5E73\u79FB\u753B\u5E03 (H \u6216\u6309\u4F4F Space \u62D6\u62FD)",
+  "Parent": "\u7236\u7EA7",
+  "Paste": "\u7C98\u8D34",
+  "Paste properties": "\u7C98\u8D34\u5C5E\u6027",
+  "Paste text, HTML or SVG with \u2318V. For Figma layers, use Copy as SVG first.": "\u53EF\u7528 \u2318V \u7C98\u8D34\u6587\u5B57\u3001HTML \u6216 SVG\u3002Figma \u56FE\u5C42\u8BF7\u5148 Copy as SVG",
+  "Pencil (P)": "\u81EA\u7531\u753B\u7B14 (P)",
+  "Pick color from screen": "\u4ECE\u5C4F\u5E55\u53D6\u8272",
+  "Pink": "\u7C89\u8272",
+  "Play artboard": "\u64AD\u653E\u753B\u677F",
+  "Play full screen": "\u5168\u5C4F\u64AD\u653E",
+  "Play on canvas": "\u5728\u753B\u5E03\u4E2D\u64AD\u653E",
+  "Playing the prototype. Click EDIT or press Esc to return.": "\u6B63\u5728\u64AD\u653E\u539F\u578B\uFF0C\u70B9\u300C\u7F16\u8F91\u300D\u6216\u6309 Esc \u8FD4\u56DE",
+  "Please update the design using my Open Design comment ({0}).\n\n\u201C{1}\u201D": "\u8BF7\u6839\u636E\u6211\u5728 Open Design \u4E0A\u7684\u6279\u6CE8\u4FEE\u6539\u8BBE\u8BA1\uFF08{0}\uFF09\uFF1A\n\n\u300C{1}\u300D",
+  "Position": "\u5B9A\u4F4D",
+  "Post comment (\u2318Enter)": "\u63D0\u4EA4\u6279\u6CE8 (\u2318Enter)",
+  "Preparing file\u2026": "\u6B63\u5728\u751F\u6210\u6587\u4EF6\u2026",
+  "Preview ready. Copy the link from the panel.": "\u5DF2\u751F\u6210\u9884\u89C8\uFF0C\u8BF7\u5728\u9762\u677F\u590D\u5236\u94FE\u63A5",
+  "Previous artboard": "\u4E0A\u4E00\u5F20\u753B\u677F",
+  "Project menu": "\u9879\u76EE\u83DC\u5355",
+  "Project source files and assets": "\u6574\u4E2A\u9879\u76EE\u7684\u6E90\u6587\u4EF6\u548C\u8D44\u6E90",
+  "Project thumbnail": "\u9879\u76EE\u7F29\u7565\u56FE",
+  "Project thumbnail updated": "\u5DF2\u8BBE\u7F6E\u9879\u76EE\u7F29\u7565\u56FE",
+  "Project thumbnail \xB7 {0}": "\u9879\u76EE\u7F29\u7565\u56FE \xB7 {0}",
+  "Properties": "\u5C5E\u6027",
+  "Properties / Code / Tweaks": "\u5C5E\u6027 / \u4EE3\u7801 / Tweaks",
+  "Prototype \u2192 {0}": "\u539F\u578B\u8DF3\u8F6C \u2192 {0}",
+  "Prototypes": "\u539F\u578B",
+  "Public link": "\u516C\u5F00\u94FE\u63A5",
+  "Publish": "\u5171\u4EAB",
+  "Publish and copy public link": "\u53D1\u5E03\u5E76\u590D\u5236\u516C\u5F00\u94FE\u63A5",
+  "Publish to ": "\u786E\u8BA4\u5C06\u53D1\u5E03\u81F3 ",
+  "Publishing endpoint": "\u53D1\u5E03\u5730\u5740",
+  "Publishing token": "\u53D1\u5E03\u4EE4\u724C",
+  "Publishing token (optional, used once)": "\u53D1\u5E03\u4EE4\u724C\uFF08\u53EF\u9009\uFF0C\u4EC5\u672C\u6B21\u4F7F\u7528\uFF09",
+  "Publishing uploads the project title and all visible artboards across every page ({0} total), including HTML and scripts, to the service below. Anyone with the link can view them.": "\u70B9\u51FB\u53D1\u5E03\u540E\uFF0C\u9879\u76EE\u6807\u9898\u548C\u6240\u6709\u9875\u9762\u7684 {0} \u4E2A\u53EF\u89C1\u753B\u677F\uFF08\u542B HTML \u548C\u811A\u672C\uFF09\u5C06\u4E0A\u4F20\u5230\u4E0B\u65B9\u670D\u52A1\u3002\u6301\u94FE\u63A5\u8005\u53EF\u67E5\u770B\u3002",
+  "Publishing\u2026": "\u6B63\u5728\u53D1\u5E03\u2026",
+  "Purple": "\u7D2B\u8272",
+  "Radius": "\u534A\u5F84",
+  "Rectangle": "\u77E9\u5F62",
+  "Rectangle (R)": "\u77E9\u5F62 (R)",
+  "Red": "\u7EA2\u8272",
+  "Redo": "\u91CD\u505A",
+  "Redone (\u2318\u21E7Z)": "\u5DF2\u91CD\u505A (\u2318\u21E7Z)",
+  "Regular": "\u5E38\u89C4",
+  "Relative": "\u76F8\u5BF9",
+  "Remove comment": "\u5220\u9664\u6279\u6CE8",
+  "Rename": "\u91CD\u547D\u540D",
+  "Rename page": "\u91CD\u547D\u540D\u9875\u9762",
+  "Request failed ({0})": "\u8BF7\u6C42\u5931\u8D25 ({0})",
+  "Reset prototype": "\u91CD\u7F6E\u539F\u578B\u72B6\u6001",
+  "Reset prototype \xB7 {0}": "\u91CD\u7F6E\u539F\u578B\u72B6\u6001 \xB7 {0}",
+  "Reset {0}": "\u91CD\u7F6E{0}",
+  "Resize": "\u8C03\u6574\u5927\u5C0F",
+  "Resize from {0}": "\u4ECE{0}\u8C03\u6574\u5927\u5C0F",
+  "Resize properties panel": "\u8C03\u6574\u5C5E\u6027\u9762\u677F\u5BBD\u5EA6",
+  "Resolve": "\u6807\u8BB0\u89E3\u51B3",
+  "Restart Codex": "\u91CD\u542F Codex \u751F\u6548",
+  "Restart Codex to use the new canvas": "\u91CD\u65B0\u542F\u52A8 Codex \u540E\u4F7F\u7528\u65B0\u7248\u753B\u5E03",
+  "Retry update": "\u91CD\u8BD5\u66F4\u65B0",
+  "Right": "\u53F3",
+  "Rows": "\u884C",
+  "Sand": "\u6C99\u8272",
+  "Saturation and brightness": "\u9971\u548C\u5EA6\u548C\u4EAE\u5EA6",
+  "Saturation {0}%, brightness {1}%": "\u9971\u548C\u5EA6 {0}%\uFF0C\u4EAE\u5EA6 {1}%",
+  "Save": "\u4FDD\u5B58",
+  "Save HTML copy": "\u4FDD\u5B58 HTML \u526F\u672C",
+  "Save Markdown": "\u4FDD\u5B58 Markdown",
+  "Save endpoint": "\u4FDD\u5B58\u5730\u5740",
+  "Saved in this browser for this project": "\u5DF2\u4E3A\u6B64\u9879\u76EE\u4FDD\u5B58\u5728\u5F53\u524D\u6D4F\u89C8\u5668",
+  "Saved to ": "\u5DF2\u4FDD\u5B58\u5230 ",
+  "Scale": "\u7F29\u653E",
+  "Scale from {0}": "\u4ECE{0}\u7F29\u653E",
+  "Scale percentage": "\u7F29\u653E\u6BD4\u4F8B",
+  "Scale\u2026": "\u7F29\u653E\u2026",
+  "Scripts and external dependencies were not loaded": "\u672A\u52A0\u8F7D\u811A\u672C\u548C\u5916\u90E8\u4F9D\u8D56",
+  "Search fonts": "\u641C\u7D22\u5B57\u4F53",
+  "Search styles": "\u641C\u7D22\u6837\u5F0F",
+  "Select all": "\u5168\u9009",
+  "Select an artboard to adjust its controls.": "\u9009\u4E2D\u4E00\u4E2A\u753B\u677F\uFF0C\u8C03\u8282 AI \u4E3A\u5B83\u51C6\u5907\u7684\u53C2\u6570\u3002",
+  "Select an element on the artboard": "\u70B9\u9009\u753B\u677F\u5185\u90E8\u5143\u7D20",
+  "Select or edit (V)": "\u9009\u62E9 / \u7F16\u8F91\u5143\u7D20 (V)",
+  "Selection actions": "\u9009\u62E9\u64CD\u4F5C",
+  "Semibold": "\u534A\u7C97",
+  "Send feedback": "\u53CD\u9988\u95EE\u9898",
+  "Send to AI": "\u53D1\u9001\u7ED9 AI",
+  "Send to AI for edits": "\u53D1\u7ED9 AI \u4FEE\u6539",
+  "Send to back": "\u7F6E\u4E8E\u5E95\u5C42",
+  "Sent the comment to chat": "\u5DF2\u628A\u6279\u6CE8\u53D1\u5230\u5BF9\u8BDD",
+  "Set as thumbnail": "\u8BBE\u4E3A\u7F29\u7565\u56FE",
+  "Set padding for each side": "\u56DB\u8FB9\u72EC\u7ACB\u5185\u8FB9\u8DDD",
+  "Shadow": "\u9634\u5F71",
+  "Shape ({0})": "\u5F62\u72B6\uFF08{0}\uFF09",
+  "Shape actions": "\u5F62\u72B6\u64CD\u4F5C",
+  "Shapes (R / O / L / \u21E7L)": "\u5F62\u72B6\u5DE5\u5177 (R / O / L / \u21E7L)",
+  "Share": "\u5206\u4EAB",
+  "Share and export": "\u5206\u4EAB\u4E0E\u5BFC\u51FA",
+  "Sharing options": "\u5206\u4EAB\u65B9\u5F0F",
+  "Show all comments": "\u663E\u793A\u6240\u6709\u8BC4\u8BBA",
+  "Show artboard": "\u663E\u793A\u753B\u677F",
+  "Show file": "\u663E\u793A\u6587\u4EF6",
+  "Size": "\u5C3A\u5BF8",
+  "Skipped {0} artboards without static content": "\u8DF3\u8FC7 {0} \u5F20\u65E0\u53EF\u7528\u9759\u6001\u5185\u5BB9\u7684\u753B\u677F",
+  "Small": "\u5C0F",
+  "Soft": "\u67D4\u548C",
+  "Solid": "\u5B9E\u7EBF",
+  "Source": "\u6765\u6E90",
+  "Standalone page": "\u72EC\u7ACB\u7F51\u9875",
+  "Start": "\u8D77\u70B9",
+  "Sticky": "\u5438\u9644",
+  "Sticky Note": "\u4FBF\u7B7E",
+  "Sticky note": "\u4FBF\u7B7E",
+  "Storage unavailable. Saved for this window only.": "\u5B58\u50A8\u53D7\u9650\uFF0C\u4EC5\u5728\u5F53\u524D\u7A97\u53E3\u8BB0\u4F4F",
+  "Stroke": "\u63CF\u8FB9",
+  "Stroke color": "\u63CF\u8FB9\u989C\u8272",
+  "Swap fill and stroke": "\u4EA4\u6362\u586B\u5145\u4E0E\u63CF\u8FB9",
+  "Switch preview artboard": "\u5207\u6362\u9884\u89C8\u753B\u677F",
+  "Synced the latest changes from your assistant": "AI \u521A\u6539\u8FC7\u753B\u5E03\uFF0C\u5DF2\u540C\u6B65\u5230\u6700\u65B0\u7248\u672C",
+  "Tablet": "\u5E73\u677F",
+  "Teal": "\u84DD\u7EFF\u8272",
+  "Text": "\u6587\u5B57",
+  "Text alignment": "\u6587\u672C\u5BF9\u9F50",
+  "Text color": "\u6587\u5B57\u989C\u8272",
+  "Text style": "\u6587\u5B57\u6837\u5F0F",
+  "Text style source": "\u6587\u5B57\u6837\u5F0F\u6765\u6E90",
+  "Text style {0}": "\u6587\u5B57\u6837\u5F0F {0}",
+  "Text style: {0}": "\u6587\u5B57\u6837\u5F0F: {0}",
+  "The host declined the message": "\u5BF9\u8BDD\u62D2\u7EDD\u4E86\u8FD9\u6761\u6D88\u606F",
+  "Theme": "\u4E3B\u9898",
+  "Thickness": "\u7C97\u7EC6",
+  "Thin": "\u7EC6",
+  "This app cannot reveal files": "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5728 Finder \u4E2D\u6253\u5F00",
+  "This app does not support full screen": "\u5F53\u524D\u5E94\u7528\u4E0D\u652F\u6301\u5168\u5C4F",
+  "This link expired. Ask your assistant to reopen the canvas.": "\u753B\u5E03\u94FE\u63A5\u5DF2\u5931\u6548\uFF0C\u8BF7\u8BA9 AI \u91CD\u65B0\u6253\u5F00\u753B\u5E03",
+  "Title": "\u6807\u9898",
+  "Title \u201C": "\u6807\u9898\u201C",
+  "Toggle child layers \xB7 {0}": "\u5207\u6362\u5B50\u56FE\u5C42 \xB7 {0}",
+  "Toggle effects": "\u5207\u6362\u6548\u679C",
+  "Tweaks": "\u5FAE\u8C03",
+  "Tweaks \xB7 {0}": "\u5FAE\u8C03 \xB7 {0}",
+  "Type a percentage, or drag a handle. Enter keeps it, Escape cancels.": "\u8F93\u5165\u767E\u5206\u6BD4\u6216\u62D6\u52A8\u63A7\u5236\u70B9\u3002\u6309 Enter \u786E\u8BA4\uFF0CEsc \u53D6\u6D88\u3002",
+  "Typography": "\u5B57\u4F53\u6392\u5370",
+  "Underline": "\u4E0B\u5212\u7EBF",
+  "Undo": "\u64A4\u9500",
+  "Undone (\u2318Z)": "\u5DF2\u64A4\u9500 (\u2318Z)",
+  "Ungroup": "\u53D6\u6D88\u7F16\u7EC4",
+  "Unlock": "\u89E3\u9501",
+  "Unlock position": "\u89E3\u9501\u4F4D\u7F6E",
+  "Update now": "\u7ACB\u5373\u66F4\u65B0",
+  "Update to": "\u66F4\u65B0\u5230",
+  "Update to Open Design ": "\u66F4\u65B0\u5230 Open Design ",
+  "Updating\u2026": "\u6B63\u5728\u66F4\u65B0\u2026",
+  "Use a sample endpoint to try a local preview. Nothing is uploaded.": "\u53EF\u586B\u793A\u4F8B\u5730\u5740\u8BD5\u7528\u3002\u4EC5\u751F\u6210\u672C\u673A\u9884\u89C8\uFF0C\u4E0D\u4F1A\u8FDE\u63A5\u53D1\u5E03\u670D\u52A1\u3002",
+  "Use your own endpoint, or leave it blank to export files.": "\u586B\u5199\u81EA\u6709\u53D1\u5E03\u63A5\u53E3\uFF0C\u7559\u7A7A\u53EF\u76F4\u63A5\u5BFC\u51FA\u6587\u4EF6\u3002",
+  "View all artboards": "\u591A\u753B\u677F\u767D\u677F\u89C6\u56FE",
+  "View update": "\u67E5\u770B\u66F4\u65B0",
+  "View update for Open Design {0}": "\u67E5\u770B\u66F4\u65B0\uFF0COpen Design {0}",
+  "Web page with its images and code (.zip)": "\u5305\u542B\u56FE\u7247\u548C\u4EE3\u7801\u7684\u7F51\u9875 (.zip)",
+  "Weight": "\u5B57\u91CD",
+  "Weight: {0}": "\u5B57\u91CD\uFF1A{0}",
+  "What did you do, what happened, and what did you expect?": "\u4F60\u505A\u4E86\u4EC0\u4E48\uFF1F\u770B\u5230\u4E86\u4EC0\u4E48\uFF1F\u5E0C\u671B\u600E\u6837\u6539\u8FDB\uFF1F",
+  "Width": "\u5BBD\u5EA6",
+  "Wrap in flex": "\u8F6C\u4E3A\u5F39\u6027\u5E03\u5C40",
+  "Wrap in grid": "\u8F6C\u4E3A\u7F51\u683C\u5E03\u5C40",
+  "You": "\u4F60",
+  "You can send the saved file to the plugin maintainer.": "\u4FDD\u5B58\u6587\u4EF6\u540E\uFF0C\u53EF\u53D1\u7ED9\u63D2\u4EF6\u5206\u4EAB\u4EBA\u3002",
+  "ZIP archive": "ZIP \u538B\u7F29\u5305",
+  "Zoom": "\u7F29\u653E",
+  "Zoom in": "\u653E\u5927",
+  "Zoom out": "\u7F29\u5C0F",
+  "Zoom to selection": "\u7F29\u653E\u81F3\u6240\u9009",
+  "Zoom, {0}%": "\u7F29\u653E\uFF0C{0}%",
+  "bottom": "\u5E95\u90E8",
+  "bottom left": "\u5DE6\u4E0B",
+  "bottom right": "\u53F3\u4E0B",
+  "dashed": "\u865A\u7EBF",
+  "dotted": "\u70B9\u7EBF",
+  "filled": "\u5B9E\u5FC3",
+  "left": "\u5DE6\u4FA7",
+  "none": "\u65E0",
+  "open": "\u7A7A\u5FC3",
+  "right": "\u53F3\u4FA7",
+  "solid": "\u5B9E\u7EBF",
+  "top": "\u9876\u90E8",
+  "top left": "\u5DE6\u4E0A",
+  "top right": "\u53F3\u4E0A",
+  "{0} elements": "{0} \u4E2A\u5143\u7D20",
+  "{0} px wide, full length": "\u5BBD {0} \u50CF\u7D20\uFF0C\u5B8C\u6574\u9AD8\u5EA6",
+  "{0} selection corner": "\u9009\u533A{0}\u89D2",
+  "{0} value": "{0}\u6570\u503C"
+};
+
+// src/i18n.ts
+var storageKey = "open-design.language";
+var hostLocale;
+function readPreference() {
+  try {
+    const stored = window.localStorage.getItem(storageKey);
+    if (stored === "en" || stored === "zh-CN") return stored;
+  } catch {
+  }
+  return "auto";
+}
+var preference = readPreference();
+function resolveLanguage() {
+  if (preference !== "auto") return preference;
+  const locale = hostLocale || typeof navigator !== "undefined" && navigator.language || "en";
+  return /^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en";
+}
+var language = resolveLanguage();
+function formatMessage(locale, key, ...values) {
+  const message = locale === "zh-CN" ? zhCN[key] : key;
+  return values.length ? message.replace(/\{(\d+)\}/g, (_, slot) => String(values[Number(slot)])) : message;
+}
+
 // src/utils/feedback.ts
 var feedbackUrl = new URL(REPOSITORY_URL + "/issues/new");
 feedbackUrl.searchParams.set("title", "[v" + RELEASE_VERSION + "] ");
-function feedbackDocument(details) {
+function feedbackDocument(details, language2) {
   return {
     name: `open-design-feedback-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.md`,
-    markdown: `# Open Design \u4F7F\u7528\u53CD\u9988
-
-\u63D2\u4EF6\u7248\u672C\uFF1A${RELEASE_VERSION}
-
-${details.trim()}
-`
+    markdown: formatMessage(language2, "# Open Design feedback\n\nPlugin version {0}\n\n{1}\n", RELEASE_VERSION, details.trim())
   };
 }
 
@@ -46120,8 +46636,8 @@ function saveExport(data, fileName, format) {
   }
   throw new Error("\u540C\u540D\u5BFC\u51FA\u6587\u4EF6\u8FC7\u591A\uFF0C\u8BF7\u66F4\u6539\u540D\u79F0");
 }
-function saveFeedbackToDisk(details) {
-  const report = feedbackDocument(details);
+function saveFeedbackToDisk(details, language2) {
+  const report = feedbackDocument(details, language2);
   return saveExport(Buffer.from(report.markdown, "utf8"), path6.parse(report.name).name, "md");
 }
 async function exportArtboardToDisk(params) {
@@ -46565,7 +47081,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "app_save_feedback",
     description: "App-only: save a user-written Markdown feedback file in Downloads.",
-    inputSchema: { type: "object", properties: { details: { type: "string", maxLength: 8192 } }, required: ["details"] },
+    inputSchema: { type: "object", properties: { details: { type: "string", maxLength: 8192 }, language: { type: "string", enum: ["en", "zh-CN"] } }, required: ["details"] },
     _meta: APP_ONLY
   },
   {
@@ -46759,7 +47275,7 @@ async function handleToolCall(name, rawArgs, ctx) {
     case "open_design_canvas": {
       let proj = explicitId || ctx.conversation ? resolveProject(ctx, explicitId) : null;
       if (explicitId && !proj) return fail(`Canvas "${explicitId}" not found. Call list_design_projects.`);
-      if (!proj) proj = ctx.store.createIfAbsent(newProject(ctx.state.initialProjectId(ctx.conversation), "\u65B0\u8BBE\u8BA1\u753B\u5E03"));
+      if (!proj) proj = ctx.store.createIfAbsent(newProject(ctx.state.initialProjectId(ctx.conversation), "Untitled canvas"));
       ctx.state.bindProject(ctx.conversation, proj.id);
       const focusArtboardId = str(args.focusArtboardId) || proj.artboards[0]?.id;
       const activity = ctx.state.recordActivity(proj.id, focusArtboardId);
@@ -46800,7 +47316,7 @@ async function handleToolCall(name, rawArgs, ctx) {
       const requestedId = explicitId ? safeId(explicitId) : void 0;
       let proj = requestedId ? ctx.store.readBoard(requestedId) : resolveProject(ctx, void 0);
       if (!proj) {
-        proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || "\u65B0\u8BBE\u8BA1\u753B\u5E03");
+        proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || "Untitled canvas");
       }
       const stamp = Date.now();
       const bottom = contentBottom(proj);
@@ -46921,7 +47437,8 @@ ${ab.html}`,
       if (parsed.errors.length) return fail(`Not saved. Fix:
 - ${parsed.errors.join("\n- ")}`);
       const needsBlock = html !== void 0 && !EDITMODE_REGEX.test(html);
-      const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) && ab.originalHtml === buildStarterArtboardHtml("Main");
+      const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) && // Versions through 1.3.13 marked the English starter as zh-CN.
+      ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml("Main");
       const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
       const values = replacingSample || parsed.controls ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
       const valueErrors = [];
@@ -47091,7 +47608,7 @@ ${ab.html}`,
     }
     case "app_create_project": {
       const stamp = Date.now();
-      const title = str(args.title) || "\u65B0\u8BBE\u8BA1\u753B\u5E03";
+      const title = str(args.title) || "Untitled canvas";
       const html = buildStarterArtboardHtml("Main");
       const values = resolveTweakValues(STARTER_TWEAK_CONTROLS, {});
       const proj = {
@@ -47195,7 +47712,7 @@ ${ab.html}`,
     case "app_save_feedback": {
       if (typeof args.details !== "string" || !args.details.trim() || args.details.length > 8192) return fail("\u53CD\u9988\u5185\u5BB9\u987B\u5728 1 \u5230 8192 \u5B57\u4EE5\u5185");
       try {
-        return ok("Saved feedback file", saveFeedbackToDisk(args.details));
+        return ok("Saved feedback file", saveFeedbackToDisk(args.details, args.language === "zh-CN" ? "zh-CN" : "en"));
       } catch (error2) {
         return fail(error2 instanceof Error ? error2.message : "\u53CD\u9988\u6587\u4EF6\u4FDD\u5B58\u5931\u8D25");
       }
