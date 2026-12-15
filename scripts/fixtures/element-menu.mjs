@@ -72,7 +72,14 @@ export async function testElementMenu(browser, url) {
   async function open(selector) {
     trace = selector;
     await click(...await point(selector), 'right');
-    await waitFor(`Boolean(${menu})`);
+    // Canvas and artboard menus also use role=menu. Wait for the element
+    // commands before reading their disabled state, even on a slow renderer.
+    try {
+      await waitFor(`Boolean(${menuItem('Move to first')})`);
+    } catch (error) {
+      const labels = await evaluate(`[...document.querySelectorAll('[role=menuitem]')].map(b => b.firstElementChild?.textContent)`);
+      throw new Error('Expected element menu on ' + selector + ', got ' + JSON.stringify(labels), { cause: error });
+    }
   }
   async function choose(label) {
     const button = menuItem(label);
@@ -131,7 +138,7 @@ export async function testElementMenu(browser, url) {
   await evaluate("localStorage.removeItem('design-canvas.clipboard.v1')");
   await click(...await point('#title'));
   const selected = await frame("document.querySelector('#title').getBoundingClientRect().toJSON()");
-  const toolbar = await waitFor(`document.querySelector('[aria-label="Selection actions"]')?.getBoundingClientRect().toJSON()`);
+  const toolbar = await browser.frameBounds(`document.querySelector('[aria-label="Selection actions"]')`);
   const scale = initialBox.width / 480;
   assert.ok(toolbar.bottom <= initialBox.y + selected.top * scale + 1 ||
     toolbar.top >= initialBox.y + selected.bottom * scale - 1, 'The toolbar leaves its selected element exposed');
