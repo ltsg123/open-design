@@ -33808,7 +33808,7 @@ var require_websocket_server = __commonJS({
 });
 
 // package.json
-var version = "1.4.0";
+var version = "1.5.1";
 var package_default = {
   name: "open-design",
   private: true,
@@ -43672,6 +43672,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 // src/utils/pageHelpers.ts
 function getProjectPages(project) {
@@ -43708,8 +43709,26 @@ function getProjectPages(project) {
     }
   ];
 }
+function commentTarget(page, c) {
+  if (c.artboardId) return page.artboards.find((board) => board.id === c.artboardId);
+  if (c.layerId) return page.stickyNotes.find((note) => note.id === c.layerId) ?? page.headings.find((heading) => heading.id === c.layerId) ?? page.shapes?.find((shape) => shape.id === c.layerId);
+}
+function anchorComments(page) {
+  if (!page.comments?.length) return page;
+  const comments = page.comments.map((c) => {
+    const target = commentTarget(page, c);
+    if (!target) return c;
+    const offset = c.offset ?? {
+      x: c.canvasX === void 0 ? 0 : c.canvasX - target.x,
+      y: c.canvasY === void 0 ? 0 : c.canvasY - target.y
+    };
+    const canvasX = target.x + offset.x, canvasY = target.y + offset.y;
+    return c.offset && c.canvasX === canvasX && c.canvasY === canvasY ? c : { ...c, offset, canvasX, canvasY };
+  });
+  return comments.every((c, i2) => c === page.comments[i2]) ? page : { ...page, comments };
+}
 function syncProjectPages(project) {
-  const pages = getProjectPages(project);
+  const pages = getProjectPages(project).map(anchorComments);
   const activePageId = project.activePageId && pages.some((p) => p.id === project.activePageId) ? project.activePageId : pages[0].id;
   const active = pages.find((p) => p.id === activePageId) || pages[0];
   return {
@@ -43807,10 +43826,12 @@ function createBoardStore(boardsDir) {
     const active = pages.find((p) => p.id === raw.activePageId) || pages[0];
     return syncProjectPages({
       id: raw.id,
+      aiGuard: raw.aiGuard,
       folder: raw.folder,
       title: raw.title,
       canvasTitle: raw.canvasTitle,
       designSystem: raw.designSystem,
+      designSources: raw.designSources,
       revision: raw.revision,
       pages,
       activePageId: active.id,
@@ -43832,6 +43853,28 @@ function createBoardStore(boardsDir) {
     const synced = syncProjectPages(project);
     const pages = getProjectPages(synced);
     const nextRevision = Math.max(prev?.revision ?? 0, project.revision || 0) + 1;
+    const hashes2 = /* @__PURE__ */ new Map();
+    if (opts.beforeContentEdit && prev) {
+      const content = (page) => [
+        page.id,
+        page.name,
+        page.artboards.map((b) => {
+          if ("htmlHash" in b) return [b.id, b.title, b.htmlHash];
+          const hash = sha1(typeof b.html === "string" ? b.html : "");
+          hashes2.set(b, hash);
+          return [b.id, b.title, hash];
+        }),
+        page.headings.map((h) => [h.id, h.text]),
+        page.stickyNotes.map((n) => [n.id, n.title, n.bullets]),
+        (page.shapes ?? []).map((s) => s.id),
+        (page.strokes ?? []).map((s) => s.id)
+      ];
+      if (!isDeepStrictEqual(prev.pages.map(content), pages.map(content))) {
+        const previous = readBoard(project.id);
+        if (!previous || previous.revision !== prev.revision) throw Error("Project changed before checkpoint");
+        opts.beforeContentEdit(previous);
+      }
+    }
     const usedNames = /* @__PURE__ */ new Set();
     const keepFiles = /* @__PURE__ */ new Set();
     const uniqueName = (abId, fileName) => {
@@ -43854,7 +43897,7 @@ function createBoardStore(boardsDir) {
         const fileName = safeFileName(ab.fileName || `${ab.id}.html`);
         const html = typeof ab.html === "string" ? ab.html : "";
         const baseline = typeof ab.originalHtml === "string" && ab.originalHtml ? ab.originalHtml : html;
-        const htmlHash = sha1(html);
+        const htmlHash = hashes2.get(ab) ?? sha1(html);
         const originalHash = sha1(baseline);
         const old = prevMeta.get(ab.id);
         const htmlVersion = !old ? ab.htmlVersion ?? 1 : old.htmlHash === htmlHash ? old.htmlVersion ?? 1 : (old.htmlVersion ?? 1) + 1;
@@ -43889,10 +43932,12 @@ function createBoardStore(boardsDir) {
       revision: nextRevision,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       id: synced.id,
+      aiGuard: synced.aiGuard,
       folder: synced.folder || "design",
       title: synced.title,
       canvasTitle: synced.canvasTitle || synced.title,
       designSystem: synced.designSystem || "",
+      designSources: synced.designSources,
       activePageId: active.id,
       pages: diskPages
     };
@@ -44021,8 +44066,193 @@ function createCanvasState(dataDir) {
 }
 
 // server/canvasTools.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
+
+// server/projectHistory.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync, gunzipSync } from "node:zlib";
+
+// src/utils/projectCopy.ts
+function projectCopy(source, id, title, includeComments) {
+  const pages = getProjectPages(source).map((page) => ({
+    ...page,
+    comments: includeComments ? page.comments.map((comment) => ({
+      ...comment,
+      delivery: void 0,
+      replies: comment.replies?.map(({ before, after, ...reply }) => reply)
+    })) : []
+  }));
+  const active = pages.find((page) => page.id === source.activePageId) ?? pages[0];
+  return syncProjectPages({ ...source, id, title, canvasTitle: title, revision: 0, pages, comments: active.comments });
+}
+
+// server/projectHistory.ts
+function folder(store2, id) {
+  const dir = join(store2.boardDir(id), "history");
+  mkdirSync(dir, { recursive: true });
+  if (!lstatSync(dir).isDirectory()) throw Error("Invalid history directory");
+  return dir;
+}
+function writeAtomic(target, contents) {
+  const tmp = target + "." + randomUUID2() + ".tmp";
+  writeFileSync(tmp, contents, { mode: 384 });
+  renameSync(tmp, target);
+}
+function snapshots(dir) {
+  const entries = [];
+  for (const name of readdirSync(dir)) {
+    const match = /^(\d+)-(manual|edit|assistant|result|restore)\.json\.gz$/.exec(name);
+    if (!match) continue;
+    const stat = lstatSync(join(dir, name));
+    if (stat.isFile()) entries.push({ revision: Number(match[1]), kind: match[2], at: stat.mtimeMs, bytes: stat.size });
+  }
+  return entries.sort((a, b) => b.revision - a.revision);
+}
+function withPages(project, pages) {
+  const active = pages.find((p) => p.id === project.activePageId) || pages[0];
+  const { headings, stickyNotes, artboards, comments, shapes, strokes } = active;
+  return syncProjectPages({ ...project, pages, headings, stickyNotes, artboards, comments, shapes, strokes });
+}
+function checkpoint(store2, project, kind) {
+  if (!project.revision) return;
+  const dir = folder(store2, project.id);
+  const kinds = ["manual", "edit", "assistant", "result", "restore"];
+  if (kinds.some((k) => existsSync(join(dir, `${project.revision}-${k}.json.gz`)))) return;
+  const { headings, stickyNotes, artboards, comments, shapes, strokes, ...meta2 } = project;
+  const source = JSON.stringify({ ...meta2, pages: getProjectPages(project) });
+  writeAtomic(join(dir, `${project.revision}-${kind}.json.gz`), gzipSync(source, { level: 1 }));
+}
+function snapshot(store2, current, revision) {
+  if (revision === current.revision) return current;
+  const dir = folder(store2, current.id);
+  const entry = snapshots(dir).find((item) => item.revision === revision);
+  if (!entry) throw Error("Checkpoint unavailable");
+  const file = join(dir, `${entry.revision}-${entry.kind}.json.gz`);
+  const project = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8"));
+  if (project.id !== current.id || project.revision !== revision || !project.pages?.length) throw Error("Invalid checkpoint");
+  return withPages(project, project.pages);
+}
+function projectHistory(store2, current, command) {
+  const dir = folder(store2, current.id);
+  const handoffFile = join(dir, "handoff.json");
+  switch (command.action) {
+    case "save":
+    case "list": {
+      if (command.action === "save") checkpoint(store2, current, "manual");
+      const handoff2 = existsSync(handoffFile) && lstatSync(handoffFile).isFile() ? JSON.parse(readFileSync(handoffFile, "utf8")) : void 0;
+      return { entries: snapshots(dir), handoff: handoff2 };
+    }
+    case "read":
+      return { snapshot: snapshot(store2, current, command.revision) };
+    case "duplicate": {
+      const source = snapshot(store2, current, command.revision);
+      const titles = new Set(store2.listSummaries().map((p) => p.canvasTitle || p.title));
+      let n = 2;
+      const base2 = source.canvasTitle || source.title;
+      while (titles.has(base2 + " (" + n + ")")) n++;
+      const title = base2 + " (" + n + ")";
+      const copy = projectCopy(source, "design-" + randomUUID2(), title, command.includeComments === true);
+      return { copyId: store2.createIfAbsent(copy).id };
+    }
+    case "restore": {
+      if (command.expectedRevision !== current.revision) throw Error("Stale restore");
+      const from = snapshot(store2, current, command.revision);
+      const old = getProjectPages(from).flatMap((p) => p.artboards).find((b) => b.id === command.artboardId);
+      const pages = getProjectPages(current);
+      if (!old || !pages.some((pg) => pg.artboards.some((b) => b.id === old.id))) throw Error("Artboard unavailable");
+      checkpoint(store2, current, "restore");
+      store2.saveBoard(withPages(current, pages.map((pg) => ({
+        ...pg,
+        artboards: pg.artboards.map((b) => b.id === old.id ? old : b)
+      }))));
+      return { restored: true };
+    }
+    case "handoff": {
+      const h = command.handoff;
+      if (h?.revision !== current.revision || typeof h.markdown !== "string" || !h.markdown.trim() || !Array.isArray(h.artboardIds) || !h.artboardIds.every((id) => typeof id === "string")) throw Error("Invalid handoff");
+      const handoff2 = { revision: h.revision, markdown: h.markdown, artboardIds: h.artboardIds };
+      writeAtomic(handoffFile, JSON.stringify(handoff2));
+      return { handoff: handoff2 };
+    }
+    default:
+      throw Error("Unknown history action");
+  }
+}
+
+// server/protectEdits.ts
+function authored(html) {
+  const text = [];
+  const layout = [];
+  const colors = [];
+  const structure = [];
+  const scripts = [];
+  function css(raw, selector = "") {
+    const source2 = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of source2.matchAll(/(?:^|;)\s*([\w-]+)\s*:\s*([^;}]+)/g)) {
+      const prop = m[1].toLowerCase(), value = m[2].trim();
+      const pair = selector + " " + prop + ":" + value;
+      const color = /^(?:.*color|background.*|fill|stroke|box-shadow|text-shadow|opacity|filter|outline|border(?:-(?:top|right|bottom|left))?)$/.test(prop);
+      const colorToken = prop.startsWith("--") && /#|(?:rgb|hsl|oklch|color|lab|lch)\(/i.test(value);
+      if (color || prop.startsWith("--")) colors.push(pair);
+      if (!color && !colorToken || /^border/.test(prop)) layout.push(pair);
+      if (prop === "content") text.push(pair);
+    }
+  }
+  const source = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (block) => {
+    scripts.push(block);
+    return "";
+  }).replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_, block) => {
+    for (const rule of block.split("}")) {
+      const idx = rule.lastIndexOf("{");
+      if (idx < 0) continue;
+      const selector = rule.slice(0, idx).trim();
+      css(rule.slice(idx + 1), selector);
+    }
+    return "";
+  }).replace(/<!--[\s\S]*?-->/g, "");
+  for (const match of source.matchAll(/<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+/g)) {
+    const token = match[0];
+    if (!token.startsWith("<")) {
+      if (token.trim()) text.push(token);
+      continue;
+    }
+    const tag = token.match(/^<\/?[\w:-]+/)?.[0] || "";
+    const identity = [tag];
+    layout.push(tag);
+    colors.push(tag);
+    for (const attr of token.matchAll(/\s+([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      const name = attr[1].toLowerCase(), value = attr[2] ?? attr[3] ?? attr[4];
+      const pair = name + "=" + value;
+      if (name === "style") css(value);
+      else if (/^(?:title|value|alt|placeholder|aria-label)$/.test(name)) text.push(pair);
+      else if (/^(?:fill|color|stroke|bgcolor|opacity)$/.test(name)) colors.push(pair);
+      else if (/^(?:id|class|data-dc-origin)$/.test(name)) identity.push(pair);
+      else if (/^(?:width|height|viewbox|transform|x|y|cx|cy|d|points)$/.test(name)) layout.push(pair);
+    }
+    structure.push(identity.join(" "));
+  }
+  return { text, layout, colors, structure, scripts };
+}
+function blockedEdit(guard, old, next) {
+  if (!guard) return;
+  if (guard.artboardIds && !guard.artboardIds.includes(old.id)) return "outside the selected artboard scope";
+  if (!guard.position && !guard.copy && !guard.colors) return;
+  const before = authored(old.html);
+  const after = authored(next.html);
+  const changed = (part) => JSON.stringify(before[part]) !== JSON.stringify(after[part]);
+  if (changed("scripts")) return "executable content changed while manual edits are protected";
+  if (guard.copy && (changed("text") || old.title !== next.title)) return "protected copy changed";
+  if ((guard.colors || guard.position) && changed("structure")) return "protected element structure or selectors changed";
+  if (guard.position && (old.width !== next.width || old.height !== next.height || old.kind !== next.kind || changed("layout"))) {
+    return "protected layout or position changed";
+  }
+  if (guard.colors && changed("colors")) return "protected colors changed";
+}
+
+// server/canvasTools.ts
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 
 // src/utils/stickyColors.ts
 var stickyPalette = [
@@ -44249,7 +44479,7 @@ ${bodyHtml}
 </html>`;
   return syncTweaksIntoHtml(html, STARTER_TWEAK_CONTROLS, values);
 }
-function buildStarterArtboardHtml(title, values = {}) {
+function buildStarterArtboardHtml(title, values = {}, chinese = false) {
   return starterDocument(
     title,
     values,
@@ -44258,11 +44488,11 @@ h1 { margin: 0; font-size: 56px; line-height: 1.1; letter-spacing: -0.02em; }
 p { margin: 0; font-size: 18px; color: var(--muted); max-width: 560px; }
 a.button { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: var(--radius); background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }`,
     `<main class="frame">
-  <h1>Heading</h1>
-  <p>A line of text</p>
-  <a class="button" href="#">Button</a>
+  <h1>${chinese ? "\u793A\u4F8B\u6807\u9898" : "Heading"}</h1>
+  <p>${chinese ? "\u53CC\u51FB\u4FEE\u6539\u6587\u5B57\uFF0C\u4E5F\u53EF\u4EE5\u5220\u9664\u8FD9\u5F20\u793A\u4F8B\u753B\u677F\u3002" : "A line of text"}</p>
+  <a class="button" href="#">${chinese ? "\u6309\u94AE" : "Button"}</a>
 </main>`
-  );
+  ).replace('<html lang="en">', chinese ? '<html lang="zh-CN">' : '<html lang="en">');
 }
 
 // src/utils/releaseInfo.ts
@@ -45596,7 +45826,7 @@ import { promisify } from "node:util";
 // src/utils/exportFiles.ts
 function exportBaseName(name) {
   const leaf = name.split(/[/\\]/).pop() || "artboard";
-  const stem = leaf.replace(/\.(html?|png|pdf|svg|zip)$/i, "").replace(/[\u0000-\u001f\u007f:*?"<>|]/g, "-").replace(/^\.+|[.\s]+$/g, "").trim();
+  const stem = leaf.replace(/\.(html?|png|jpe?g|pdf|svg|zip)$/i, "").replace(/[\u0000-\u001f\u007f:*?"<>|]/g, "-").replace(/^\.+|[.\s]+$/g, "").trim();
   return Array.from(stem || "artboard").slice(0, 60).join("");
 }
 function projectArchive(project) {
@@ -45604,6 +45834,15 @@ function projectArchive(project) {
   getProjectPages(project).forEach((page, index) => page.artboards.forEach((board, i2) => {
     files[`pages/${index + 1}-${exportBaseName(page.name)}/${i2 + 1}-${exportBaseName(board.fileName)}.html`] = strToU8(board.html);
   }));
+  return zipSync(files);
+}
+function deliveryArchive(boards) {
+  const files = {};
+  const visible = boards.filter((b) => !b.hidden).sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const [index, board] of visible.entries()) {
+    const path9 = `${String(index + 1).padStart(2, "0")}-${exportBaseName(board.fileName)}.html`;
+    files[path9] = strToU8(board.html);
+  }
   return zipSync(files);
 }
 async function renderBoardFiles(boards, format, render, archivePng) {
@@ -45626,6 +45865,103 @@ async function renderBoardFiles(boards, format, render, archivePng) {
 
 // src/messages.ts
 var zhCN = {
+  "Copied CSV": "\u5DF2\u590D\u5236 CSV",
+  "Alternative": "\u5907\u9009",
+  "Loading state": "\u52A0\u8F7D\u72B6\u6001",
+  "Empty state": "\u7A7A\u72B6\u6001",
+  "Error state": "\u9519\u8BEF\u72B6\u6001",
+  "Nothing here yet": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u5185\u5BB9",
+  "Loading\u2026": "\u52A0\u8F7D\u4E2D\u2026",
+  "Unable to load": "\u52A0\u8F7D\u5931\u8D25",
+  "Add your first item.": "\u6DFB\u52A0\u7B2C\u4E00\u6761\u5185\u5BB9\u3002",
+  "Please wait a moment.": "\u8BF7\u7A0D\u7B49\u7247\u523B\u3002",
+  "Check the connection and try again.": "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+  "Find and replace": "\u67E5\u627E\u548C\u66FF\u6362",
+  "Create variants": "\u6D3E\u751F\u5907\u9009",
+  "Move or copy to page": "\u79FB\u52A8\u6216\u590D\u5236\u5230\u9875\u9762",
+  "Section": "\u5206\u533A",
+  "Table": "\u8868\u683C",
+  "Prototype routes": "\u539F\u578B\u8DEF\u5F84",
+  "Keyboard shortcuts": "\u5FEB\u6377\u952E",
+  "Canvas tools": "\u753B\u5E03\u5DE5\u5177",
+  "Replaced {0} matches": "\u5DF2\u66FF\u6362 {0} \u5904\u5339\u914D\u6587\u5B57",
+  "The text changed. Reopen search and try again.": "\u6587\u5B57\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u67E5\u627E\u540E\u91CD\u8BD5\u3002",
+  "Find": "\u67E5\u627E",
+  "Find visible text or artboard names": "\u67E5\u627E\u53EF\u89C1\u6587\u5B57\u6216\u753B\u677F\u540D",
+  "Matches": "\u5339\u914D\u6570",
+  "Previous match": "\u4E0A\u4E00\u4E2A\u5339\u914D\u9879",
+  "Next match": "\u4E0B\u4E00\u4E2A\u5339\u914D\u9879",
+  "Match case": "\u533A\u5206\u5927\u5C0F\u5199",
+  "Selection only": "\u53EA\u770B\u9009\u533A",
+  "Replace with": "\u66FF\u6362\u4E3A",
+  "Reading rendered text\u2026": "\u6B63\u5728\u8BFB\u53D6\u53EF\u89C1\u6587\u5B57\u2026",
+  "This page only. Hidden and locked content is skipped.": "\u53EA\u67E5\u627E\u5F53\u524D\u9875\uFF0C\u8DF3\u8FC7\u9690\u85CF\u4E0E\u9501\u5B9A\u5185\u5BB9\u3002",
+  "Show on canvas": "\u5728\u753B\u5E03\u4E2D\u5B9A\u4F4D",
+  "Replace": "\u66FF\u6362",
+  "Replace all": "\u5168\u90E8\u66FF\u6362",
+  "Select one artboard first.": "\u8BF7\u5148\u9009\u4E2D\u4E00\u5F20\u753B\u677F\u3002",
+  "Create editable copies beside this design. Only the selected region or main content changes.": "\u5728\u539F\u7A3F\u65C1\u521B\u5EFA\u53EF\u7F16\u8F91\u526F\u672C\uFF0C\u4EC5\u8C03\u6574\u9009\u4E2D\u533A\u57DF\u6216\u4E3B\u8981\u5185\u5BB9\u3002",
+  "Alternative layout": "\u6D3E\u751F\u5907\u9009\u5E03\u5C40",
+  "Empty, loading and error states": "\u8865\u5168\u7A7A\u3001\u52A0\u8F7D\u3001\u9519\u8BEF\u72B6\u6001",
+  "Opened the destination page. Undo to return.": "\u5DF2\u5207\u6362\u5230\u76EE\u6807\u9875\u9762\uFF0C\u64A4\u9500\u5373\u53EF\u8FD4\u56DE\u3002",
+  "{0} selected objects and their attached comments": "\u5DF2\u9009 {0} \u4E2A\u5BF9\u8C61\uFF0C\u5173\u8054\u6279\u6CE8\u5C06\u4E00\u5E76\u8FC1\u79FB",
+  "Destination page": "\u76EE\u6807\u9875\u9762",
+  "Page name": "\u9875\u9762\u540D\u79F0",
+  "Check the destination and unlock the objects before moving.": "\u8BF7\u68C0\u67E5\u76EE\u6807\u9875\u9762\u5E76\u5728\u79FB\u52A8\u524D\u89E3\u9501\u5BF9\u8C61\u3002",
+  "Move to page": "\u79FB\u52A8\u5230\u9875\u9762",
+  "Copy to page": "\u590D\u5236\u5230\u9875\u9762",
+  "Drag the section name to move its contents. Collapse it to tidy the canvas.": "\u62D6\u52A8\u5206\u533A\u540D\u53EF\u6574\u4F53\u79FB\u52A8\uFF0C\u6298\u53E0\u5206\u533A\u53EF\u6536\u8D77\u5176\u4E2D\u7684\u5BF9\u8C61\u3002",
+  "{0} unlocked objects will be included.": "\u5C06\u6536\u7EB3 {0} \u4E2A\u672A\u9501\u5B9A\u5BF9\u8C61\u3002",
+  "Target section": "\u76EE\u6807\u5206\u533A",
+  "New section": "\u65B0\u5EFA\u5206\u533A",
+  "Section name": "\u5206\u533A\u540D\u79F0",
+  "Add to section": "\u52A0\u5165\u5206\u533A",
+  "Create section": "\u521B\u5EFA\u5206\u533A",
+  "Table data": "\u8868\u683C\u6570\u636E",
+  "Paste tab-separated cells or CSV": "\u7C98\u8D34\u5236\u8868\u7B26\u5206\u9694\u7684\u5355\u5143\u683C\u6216 CSV",
+  "Add row": "\u589E\u52A0\u884C",
+  "Remove row": "\u5220\u9664\u672B\u884C",
+  "Add column": "\u589E\u52A0\u5217",
+  "Remove column": "\u5220\u9664\u672B\u5217",
+  "Up to 200 rows and 30 columns. Reopen Table on the selected artboard to edit. Export it as HTML, PDF or PNG.": "\u6700\u591A 200 \u884C\u300130 \u5217\u3002\u9009\u4E2D\u753B\u677F\u91CD\u65B0\u6253\u5F00\u8868\u683C\u5373\u53EF\u4FEE\u6539\u3002\u53EF\u5BFC\u51FA HTML\u3001PDF \u6216 PNG\u3002",
+  "Copy CSV": "\u590D\u5236 CSV",
+  "Update table": "\u66F4\u65B0\u8868\u683C",
+  "Create table": "\u521B\u5EFA\u8868\u683C",
+  "Presentation start": "\u6F14\u793A\u8D77\u70B9",
+  "No outgoing links": "\u6CA1\u6709\u5916\u8DF3\u94FE\u63A5",
+  "Missing target \xB7 {0}": "\u76EE\u6807\u4E0D\u5B58\u5728 \xB7 {0}",
+  "Hidden target \xB7 {0}": "\u76EE\u6807\u5DF2\u9690\u85CF \xB7 {0}",
+  "Set as start": "\u8BBE\u4E3A\u8D77\u70B9",
+  "Start presentation": "\u5F00\u59CB\u6F14\u793A",
+  "Use Back to retrace a link. Esc returns to the canvas.": "\u7528\u8FD4\u56DE\u6309\u94AE\u56DE\u5230\u4E0A\u4E00\u6B65\uFF0C\u6309 Esc \u8FD4\u56DE\u753B\u5E03\u3002",
+  "Select or pan": "\u9009\u62E9\u6216\u5E73\u79FB",
+  "Text, artboard or sticky note": "\u6DFB\u52A0\u6587\u5B57\u3001\u753B\u677F\u6216\u4FBF\u7B7E",
+  "Next or previous artboard": "\u4E0B\u4E00\u5F20\u6216\u4E0A\u4E00\u5F20\u753B\u677F",
+  "Canvas selection": "\u753B\u5E03\u9009\u533A",
+  "Nudge by 1 px": "\u5FAE\u79FB 1 \u50CF\u7D20",
+  "Nudge by 10 px": "\u5FAE\u79FB 10 \u50CF\u7D20",
+  "Delete highlighted selection": "\u5220\u9664\u9AD8\u4EAE\u9009\u533A",
+  "Artboard contents": "\u753B\u677F\u5185\u5BB9",
+  "Edit text or enter children": "\u7F16\u8F91\u6587\u5B57\u6216\u8FDB\u5165\u5B50\u7EA7",
+  "Select parent": "\u9009\u4E2D\u7236\u7EA7",
+  "Next or previous sibling": "\u4E0B\u4E00\u4E2A\u6216\u4E0A\u4E00\u4E2A\u540C\u7EA7\u5143\u7D20",
+  "Select focused layer": "\u9009\u4E2D\u805A\u7126\u56FE\u5C42",
+  "Text input": "\u6587\u672C\u8F93\u5165",
+  "Undo typing": "\u64A4\u9500\u8F93\u5165",
+  "Cancel rename": "\u53D6\u6D88\u91CD\u547D\u540D",
+  "Shortcut context": "\u5FEB\u6377\u952E\u9002\u7528\u533A\u57DF",
+  "Cycle canvas, toolbar and inspector": "\u5FAA\u73AF\u805A\u7126\u753B\u5E03\u3001\u5DE5\u5177\u680F\u4E0E\u68C0\u67E5\u5668",
+  "Collapse section": "\u6298\u53E0\u5206\u533A",
+  "Expand section": "\u5C55\u5F00\u5206\u533A",
+  "Derived from {0}": "\u6D3E\u751F\u81EA\u300C{0}\u300D",
+  "Back one step": "\u8FD4\u56DE\u4E0A\u4E00\u6B65",
+  "Broken or hidden prototype target": "\u539F\u578B\u76EE\u6807\u5DF2\u5931\u6548\u6216\u88AB\u9690\u85CF",
+  "Release to delete. Esc cancels.": "\u677E\u5F00\u5220\u9664\uFF0CEsc \u53D6\u6D88\u3002",
+  "Limit edits to the active page.": "\u4EC5\u652F\u6301\u7F16\u8F91\u5F53\u524D\u9875\u9762\u3002",
+  "Start with an example": "\u4ECE\u793A\u4F8B\u5F00\u59CB",
+  "Import HTML or SVG": "\u5BFC\u5165 HTML \u6216 SVG",
+  "Examples can be deleted. Imports keep static content only.": "\u793A\u4F8B\u753B\u677F\u53EF\u5220\u9664\u3002\u5BFC\u5165\u6587\u4EF6\u53EA\u4FDD\u7559\u9759\u6001\u5185\u5BB9\u3002",
+  "Choose a static HTML or SVG file under 4 MB.": "\u8BF7\u9009\u62E9 4 MB \u4EE5\u5185\u4E14\u5305\u542B\u9759\u6001\u5185\u5BB9\u7684 HTML \u6216 SVG \u6587\u4EF6\u3002",
   " copy": " \u526F\u672C",
   "# Open Design feedback\n\nPlugin version {0}\n\n{1}\n": "# Open Design \u4F7F\u7528\u53CD\u9988\n\n\u63D2\u4EF6\u7248\u672C\uFF1A{0}\n\n{1}\n",
   "Absolute": "\u7EDD\u5BF9",
@@ -45636,12 +45972,90 @@ var zhCN = {
   "Add sticky note (S)": "\u6DFB\u52A0\u4FBF\u7B7E (S)",
   "Add text (T)": "\u6DFB\u52A0\u6587\u5B57 (T)",
   "Advanced": "\u9AD8\u7EA7",
+  "Arrange selection": "\u6392\u5217\u9009\u4E2D\u5BF9\u8C61",
+  "Align top": "\u9876\u90E8\u5BF9\u9F50",
+  "Align bottom": "\u5E95\u90E8\u5BF9\u9F50",
+  "Center vertically": "\u5782\u76F4\u5C45\u4E2D",
+  "Selection gap (px)": "\u9009\u4E2D\u5BF9\u8C61\u95F4\u8DDD\uFF08\u50CF\u7D20\uFF09",
+  "Gap in pixels. Leave blank for equal spacing.": "\u8F93\u5165\u50CF\u7D20\u95F4\u8DDD\uFF0C\u7559\u7A7A\u5219\u7B49\u8DDD\u5206\u5E03\u3002",
+  "Space horizontally": "\u6C34\u5E73\u5206\u5E03",
+  "Space vertically": "\u5782\u76F4\u5206\u5E03",
+  "Auto": "\u81EA\u52A8",
   "Align left": "\u5DE6\u5BF9\u9F50",
   "Align right": "\u53F3\u5BF9\u9F50",
   "Alignment": "\u5BF9\u9F50",
   "Alignment: mixed": "\u5BF9\u9F50\u65B9\u5F0F\u4E0D\u4E00\u81F4",
   "All": "\u5168\u90E8",
   "All comments": "\u5168\u90E8\u8BC4\u8BBA",
+  "Selection changed. Regenerate the handoff before copying.": "\u9009\u4E2D\u7684\u753B\u677F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u6458\u8981\u518D\u590D\u5236\u3002",
+  "1 changed artboard": "1 \u4E2A\u753B\u677F\u6709\u53D8\u5316",
+  "Please review these Open Design comments in the current chat. Only change the requested targets.": "\u8BF7\u5728\u5F53\u524D\u5BF9\u8BDD\u5904\u7406\u4EE5\u4E0B Open Design \u6279\u6CE8\uFF0C\u4EC5\u4FEE\u6539\u6307\u5B9A\u7684\u5BF9\u8C61\u3002",
+  "Implementation handoff": "\u5B9E\u73B0\u4EA4\u63A5\u6458\u8981",
+  "Missing": "\u7F3A\u5931",
+  "Confirmed decisions": "\u5DF2\u786E\u8BA4\u51B3\u7B56",
+  "Open questions": "\u672A\u51B3\u95EE\u9898",
+  "Page notes": "\u9875\u9762\u4FBF\u7B7E",
+  "Interaction links": "\u4EA4\u4E92\u5173\u7CFB",
+  "Component sources": "\u7EC4\u4EF6\u6765\u6E90",
+  "Version history": "\u7248\u672C\u5386\u53F2",
+  "Protect manual edits": "\u4FDD\u62A4\u624B\u52A8\u8C03\u6574",
+  "Duplicate project": "\u590D\u5236\u6574\u4E2A\u9879\u76EE",
+  "Manual": "\u624B\u52A8\u4FDD\u5B58",
+  "Before AI edits": "AI \u6539\u7A3F\u524D",
+  "Before editing": "\u4FEE\u6539\u524D",
+  "AI result": "AI \u6539\u7A3F\u540E",
+  "Before restore": "\u6062\u590D\u524D",
+  "Select page {0}": "\u9009\u62E9\u9875\u9762\u300C{0}\u300D",
+  "Select artboard {0}": "\u9009\u62E9\u753B\u677F\u300C{0}\u300D",
+  "Hidden": "\u5DF2\u9690\u85CF",
+  "Not in this version": "\u6B64\u7248\u672C\u4E2D\u6CA1\u6709\u6B64\u753B\u677F",
+  "Could not complete this action. Reopen the panel to check the current version.": "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9762\u677F\u5E76\u68C0\u67E5\u5F53\u524D\u7248\u672C\u3002",
+  "Current": "\u5F53\u524D\u7248\u672C",
+  "Include comments and replies": "\u540C\u65F6\u590D\u5236\u6279\u6CE8\u548C\u56DE\u590D",
+  "Create independent copy": "\u521B\u5EFA\u72EC\u7ACB\u526F\u672C",
+  "Open v{0} as a copy": "\u5C06 v{0} \u6062\u590D\u4E3A\u526F\u672C",
+  "Copy every page and board, including hidden items. Publishing settings, chat links and version history stay with this project.": "\u590D\u5236\u6240\u6709\u9875\u9762\u548C\u753B\u677F\uFF0C\u5305\u62EC\u9690\u85CF\u5185\u5BB9\u3002\u53D1\u5E03\u8BBE\u7F6E\u3001\u5BF9\u8BDD\u5173\u8054\u548C\u7248\u672C\u5386\u53F2\u53EA\u4FDD\u7559\u5728\u539F\u9879\u76EE\u4E2D\u3002",
+  "{0} local checkpoints \xB7 {1} KB": "{0} \u4E2A\u672C\u5730\u68C0\u67E5\u70B9 \xB7 \u5DF2\u5360\u7528 {1} KB",
+  "Saved a local checkpoint for v{0}": "\u5DF2\u4E3A\u7248\u672C v{0} \u4FDD\u5B58\u672C\u5730\u68C0\u67E5\u70B9",
+  "Save checkpoint": "\u4FDD\u5B58\u68C0\u67E5\u70B9",
+  "Before": "\u6539\u524D",
+  "After": "\u6539\u540E",
+  "{0} changed artboards": "{0} \u4E2A\u753B\u677F\u6709\u53D8\u5316",
+  "Confirm restore to current project": "\u786E\u8BA4\u6062\u590D\u5230\u5F53\u524D\u9879\u76EE",
+  "Restore only this board": "\u4EC5\u6062\u590D\u6B64\u753B\u677F",
+  "Apply to AI updates until changed. Incompatible edits will be rejected. Manual edits remain available.": "\u4FDD\u62A4\u8BBE\u7F6E\u5C06\u6301\u7EED\u751F\u6548\uFF0C\u4E0E\u4E4B\u51B2\u7A81\u7684 AI \u6539\u52A8\u4F1A\u88AB\u62D2\u7EDD\u3002\u4F60\u4ECD\u7136\u53EF\u4EE5\u624B\u52A8\u7F16\u8F91\u3002",
+  "Keep positions": "\u4FDD\u7559\u4F4D\u7F6E",
+  "Keep wording": "\u4FDD\u7559\u6587\u6848",
+  "Keep colors": "\u4FDD\u7559\u914D\u8272",
+  "Only allow edits to these boards": "\u4EC5\u5141\u8BB8 AI \u4FEE\u6539\u4EE5\u4E0B\u753B\u677F",
+  "Apply edit protection": "\u5E94\u7528\u4FDD\u62A4\u8BBE\u7F6E",
+  "Include selected artboards, page notes, decisions and open questions. Review before copying.": "\u5305\u542B\u6240\u9009\u753B\u677F\u3001\u9875\u9762\u4FBF\u7B7E\u3001\u51B3\u7B56\u548C\u672A\u51B3\u95EE\u9898\u3002\u590D\u5236\u524D\u8BF7\u6838\u5BF9\u3002",
+  "Generate handoff": "\u751F\u6210\u4EA4\u63A5\u6458\u8981",
+  "Copied handoff": "\u5DF2\u590D\u5236\u4EA4\u63A5\u6458\u8981",
+  "Copy handoff": "\u590D\u5236\u4EA4\u63A5\u6458\u8981",
+  "This handoff is from v{0}. Regenerate it for v{1}.": "\u6B64\u6458\u8981\u6765\u81EA v{0}\uFF0C\u8BF7\u6309\u5F53\u524D\u7248\u672C v{1} \u91CD\u65B0\u751F\u6210\u3002",
+  "No design change": "\u672A\u4FEE\u6539\u8BBE\u8BA1",
+  "Compare v{0} and v{1}": "\u5BF9\u6BD4 v{0} \u4E0E v{1}",
+  "Reply": "\u56DE\u590D",
+  "Reply to comment": "\u56DE\u590D\u6279\u6CE8",
+  "Save reply": "\u4FDD\u5B58\u56DE\u590D",
+  "Review request": "\u6838\u5BF9\u6539\u7A3F\u8BF7\u6C42",
+  "Comment pages": "\u6279\u6CE8\u9875\u9762\u8303\u56F4",
+  "Current page": "\u5F53\u524D\u9875",
+  "All pages": "\u5168\u90E8\u9875\u9762",
+  "Filter by artboard": "\u6309\u753B\u677F\u7B5B\u9009",
+  "All artboards": "\u5168\u90E8\u753B\u677F",
+  "Filter by status": "\u6309\u72B6\u6001\u7B5B\u9009",
+  "Exclude": "\u79FB\u9664",
+  "Select comment {0}": "\u9009\u62E9\u7B2C {0} \u6761\u6279\u6CE8",
+  "Back to comments": "\u8FD4\u56DE\u6279\u6CE8\u5217\u8868",
+  "Preview {0} selected": "\u9884\u89C8\u9009\u4E2D\u7684 {0} \u6761",
+  "Send to current chat": "\u53D1\u9001\u5230\u5F53\u524D\u5BF9\u8BDD",
+  "Copy request": "\u590D\u5236\u6539\u7A3F\u8BF7\u6C42",
+  "Copied request": "\u5DF2\u590D\u5236\u6539\u7A3F\u8BF7\u6C42",
+  "Recipient: AI in the current chat": "\u63A5\u6536\u65B9\u4E3A\u5F53\u524D\u5BF9\u8BDD\u4E2D\u7684 AI",
+  "Post and send to AI": "\u7559\u8A00\u5E76\u53D1\u7ED9 AI",
+  "Post comment only": "\u4EC5\u7559\u8A00",
   "Alpha": "\u900F\u660E\u5EA6",
   "Alpha percent": "\u900F\u660E\u5EA6\u767E\u5206\u6BD4",
   "Appearance": "\u5916\u89C2",
@@ -45702,8 +46116,23 @@ var zhCN = {
   "Code": "\u4EE3\u7801",
   "Collapse inspector": "\u6536\u8D77\u68C0\u89C6\u5668",
   "Color": "\u989C\u8272",
+  "Contrast {0}:1 \xB7 Sufficient": "\u5BF9\u6BD4\u5EA6 {0}:1 \xB7 \u8DB3\u591F",
+  "Contrast {0}:1 \xB7 Insufficient": "\u5BF9\u6BD4\u5EA6 {0}:1 \xB7 \u4E0D\u8DB3",
+  "Check contrast manually": "\u8BF7\u4EBA\u5DE5\u786E\u8BA4\u6587\u5B57\u5BF9\u6BD4\u5EA6",
   "Columns": "\u5217",
   "Comment": "\u6279\u6CE8",
+  "Pending": "\u5F85\u5904\u7406",
+  "Sent to AI": "\u5DF2\u53D1\u9001\u7ED9 AI",
+  "Send failed": "\u53D1\u9001\u5931\u8D25",
+  "Retry sending": "\u91CD\u65B0\u53D1\u9001",
+  "Ready for review": "\u5F85\u786E\u8BA4",
+  "Resolved": "\u5DF2\u89E3\u51B3",
+  "Confirm and resolve": "\u786E\u8BA4\u5E76\u89E3\u51B3",
+  "Reopen comment": "\u91CD\u65B0\u6253\u5F00\u6279\u6CE8",
+  "Target changed": "\u76EE\u6807\u5DF2\u53D8\u5316",
+  "Select a new target, then reopen comments.": "\u9009\u62E9\u65B0\u76EE\u6807\u540E\uFF0C\u518D\u6253\u5F00\u6279\u6CE8\u5217\u8868\u3002",
+  "Attach to selection": "\u7ED1\u5B9A\u5230\u5F53\u524D\u9009\u533A",
+  "Reattach in the comments list.": "\u53EF\u5728\u6279\u6CE8\u5217\u8868\u4E2D\u91CD\u65B0\u7ED1\u5B9A\u3002",
   "Comment on this note": "\u5BF9\u6B64\u4FBF\u7B7E\u6DFB\u52A0\u6279\u6CE8",
   "Comment saved. Ask your assistant to read the canvas comments in chat.": "\u8FD9\u91CC\u4E0D\u80FD\u76F4\u63A5\u53D1\u56DE\u5BF9\u8BDD\uFF1A\u6279\u6CE8\u5DF2\u4FDD\u5B58\uFF0C\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI\u300C\u770B\u770B\u753B\u5E03\u6279\u6CE8\u300D\u5373\u53EF",
   "Content": "\u5185\u5BB9",
@@ -45711,12 +46140,16 @@ var zhCN = {
   "Copied HTML": "\u5DF2\u590D\u5236 HTML",
   "Copied PNG image": "\u5DF2\u590D\u5236 PNG \u56FE\u7247",
   "Copied SVG": "\u5DF2\u590D\u5236 SVG",
+  "Copied SVG with embedded images": "\u5DF2\u590D\u5236 SVG\uFF0C\u542B\u5185\u5D4C\u4F4D\u56FE",
+  "Copied SVG with a flattened image": "\u5DF2\u590D\u5236 SVG\uFF0C\u590D\u6742\u5185\u5BB9\u5DF2\u5408\u5E76\u4E3A\u4F4D\u56FE",
+  "SVG too large. Copy fewer layers.": "SVG \u8FC7\u5927\uFF0C\u8BF7\u51CF\u5C11\u9009\u62E9\u7684\u56FE\u5C42",
   "Copied SVG source": "\u5DF2\u590D\u5236 SVG \u6E90\u7801",
-  "Copied artboard link": "\u5DF2\u590D\u5236\u753B\u677F\u94FE\u63A5",
+  "Local artboard edit link copied. Do not share.": "\u5DF2\u590D\u5236\u753B\u677F\u7684\u672C\u673A\u7F16\u8F91\u94FE\u63A5\uFF0C\u8BF7\u52FF\u8F6C\u53D1\u3002",
   "Copied code": "\u5DF2\u590D\u5236\u4EE3\u7801",
   "Copied element properties": "\u5DF2\u590D\u5236\u5143\u7D20\u5C5E\u6027",
   "Copied local link": "\u5DF2\u590D\u5236\u672C\u673A\u94FE\u63A5",
-  "Copied page link": "\u5DF2\u590D\u5236\u9875\u9762\u94FE\u63A5",
+  "Local page edit link copied. Do not share.": "\u5DF2\u590D\u5236\u9875\u9762\u7684\u672C\u673A\u7F16\u8F91\u94FE\u63A5\uFF0C\u8BF7\u52FF\u8F6C\u53D1\u3002",
+  "No local edit link available. Reopen the canvas from chat.": "\u672C\u673A\u7F16\u8F91\u94FE\u63A5\u4E0D\u53EF\u7528\uFF0C\u8BF7\u4ECE\u5BF9\u8BDD\u4E2D\u91CD\u65B0\u6253\u5F00\u753B\u5E03\u3002",
   "Copied public link": "\u5DF2\u590D\u5236\u516C\u5F00\u94FE\u63A5",
   "Copy": "\u590D\u5236",
   "Copy as HTML": "\u590D\u5236\u4E3A HTML",
@@ -45724,8 +46157,8 @@ var zhCN = {
   "Copy as SVG": "\u590D\u5236\u4E3A SVG",
   "Copy failed": "\u590D\u5236\u5931\u8D25",
   "Copy failed. Check clipboard access.": "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u526A\u8D34\u677F\u6743\u9650",
-  "Copy link to artboard": "\u590D\u5236\u753B\u677F\u94FE\u63A5",
-  "Copy link to page": "\u590D\u5236\u9875\u9762\u94FE\u63A5",
+  "Copy local artboard edit link": "\u590D\u5236\u753B\u677F\u7684\u672C\u673A\u7F16\u8F91\u94FE\u63A5",
+  "Copy local page edit link": "\u590D\u5236\u9875\u9762\u7684\u672C\u673A\u7F16\u8F91\u94FE\u63A5",
   "Copy properties": "\u590D\u5236\u5C5E\u6027",
   "Copy the URL to open GitHub Issues in your browser": "\u590D\u5236\u5730\u5740\uFF0C\u5728\u6D4F\u89C8\u5668\u6253\u5F00 GitHub Issues",
   "Copy the download URL and open it in your browser": "\u590D\u5236\u4E0B\u8F7D\u5730\u5740\uFF0C\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00",
@@ -45736,6 +46169,17 @@ var zhCN = {
   "Could not load the canvas": "\u8BFB\u53D6\u753B\u5E03\u5931\u8D25",
   "Could not prepare the artboard file": "\u65E0\u6CD5\u751F\u6210\u753B\u677F\u6587\u4EF6",
   "Could not publish the preview": "\u53D1\u5E03\u9884\u89C8\u94FE\u63A5\u5931\u8D25",
+  "{0} (recovered copy)": "{0}\uFF08\u6062\u590D\u526F\u672C\uFF09",
+  "Edits overlapped. Your changes were saved in {0}.": "\u7F16\u8F91\u53D1\u751F\u51B2\u7A81\uFF0C\u4F60\u7684\u6539\u52A8\u5DF2\u53E6\u5B58\u5230\u300C{0}\u300D\u3002",
+  "Open copy": "\u6253\u5F00\u526F\u672C",
+  "Dismiss recovery notice": "\u5173\u95ED\u526F\u672C\u63D0\u793A",
+  "Unsaved changes in {0}. Retrying automatically.": "\u300C{0}\u300D\u5C1A\u672A\u4FDD\u5B58\uFF0C\u6B63\u5728\u81EA\u52A8\u91CD\u8BD5\u3002",
+  "Unsaved changes in {0}. Keep this window open while retrying.": "\u300C{0}\u300D\u5C1A\u672A\u4FDD\u5B58\uFF0C\u91CD\u8BD5\u671F\u95F4\u8BF7\u4FDD\u6301\u7A97\u53E3\u6253\u5F00\u3002",
+  "Retry save": "\u91CD\u65B0\u4FDD\u5B58",
+  "Saving\u2026": "\u4FDD\u5B58\u4E2D\u2026",
+  "Saved": "\u5DF2\u4FDD\u5B58",
+  "Check the saved canvas before exporting.": "\u8BF7\u786E\u8BA4\u753B\u5E03\u5DF2\u4FDD\u5B58\u540E\u518D\u5BFC\u51FA\u3002",
+  "Check the saved canvas before sending this comment.": "\u8BF7\u786E\u8BA4\u753B\u5E03\u5DF2\u4FDD\u5B58\u540E\u518D\u53D1\u9001\u6279\u6CE8\u3002",
   "Could not save the export": "\u65E0\u6CD5\u4FDD\u5B58\u5BFC\u51FA\u6587\u4EF6",
   "Could not save. The canvas lost its connection to the local service.": "\u4FDD\u5B58\u5931\u8D25\uFF1A\u753B\u5E03\u4E0E\u672C\u5730\u670D\u52A1\u65AD\u5F00\u4E86",
   "Could not send the comment to chat": "\u53D1\u9001\u5230\u5BF9\u8BDD\u5931\u8D25",
@@ -45843,6 +46287,13 @@ var zhCN = {
   "Image": "\u56FE\u7247",
   "Image scale": "\u56FE\u7247\u6BD4\u4F8B",
   "Imported {0} of {1} artboards. {2}.": "\u5DF2\u5BFC\u5165 {0}/{1} \u5F20\u753B\u677F\u3002{2}\u3002",
+  "Linked images were not included": "\u672A\u5BFC\u5165\u5F15\u7528\u7684\u56FE\u7247",
+  "Media queries require a separate artboard": "\u4EC5\u5BFC\u5165\u5B8C\u6574\u753B\u677F\u65F6\u4FDD\u7559\u5A92\u4F53\u67E5\u8BE2",
+  "Missing image": "\u56FE\u7247\u7F3A\u5931",
+  "Custom fonts were not loaded": "\u672A\u52A0\u8F7D\u81EA\u5B9A\u4E49\u5B57\u4F53",
+  "Linked stylesheets were not loaded": "\u672A\u52A0\u8F7D\u5916\u90E8\u6837\u5F0F\u8868",
+  "Some styles were not supported": "\u90E8\u5206\u6837\u5F0F\u4E0D\u53D7\u652F\u6301",
+  "No static content": "\u65E0\u9759\u6001\u5185\u5BB9",
   "In Codex, ask \u201CUpdate the Open Design plugin marketplace.\u201D": "\u5728 Codex \u5BF9\u8BDD\u91CC\u53D1\u9001\u300C\u66F4\u65B0 Open Design \u63D2\u4EF6\u5E02\u573A\u300D\u3002",
   "In Figma, choose Copy/Paste as \u2192 Copy as SVG, then paste here.": "\u8BF7\u5728 Figma \u9009\u62E9 Copy/Paste as \u2192 Copy as SVG\uFF0C\u518D\u7C98\u8D34",
   "Ink": "\u58A8\u8272",
@@ -45881,7 +46332,7 @@ var zhCN = {
   "Mark as resolved": "\u6807\u8BB0\u5DF2\u89E3\u51B3",
   "Medium": "\u4E2D\u7B49",
   "Min height": "\u6700\u5C0F\u9AD8\u5EA6",
-  "Mixed": "\u6DF7\u5408",
+  "Mixed": "\u4E0D\u540C",
   "Mobile": "\u624B\u673A",
   "More formats and apps": "\u66F4\u591A\u683C\u5F0F\u548C\u5E94\u7528",
   "More shapes": "\u66F4\u591A\u5F62\u72B6",
@@ -45946,7 +46397,32 @@ var zhCN = {
   "Preview ready. Copy the link from the panel.": "\u5DF2\u751F\u6210\u9884\u89C8\uFF0C\u8BF7\u5728\u9762\u677F\u590D\u5236\u94FE\u63A5",
   "Previous artboard": "\u4E0A\u4E00\u5F20\u753B\u677F",
   "Project menu": "\u9879\u76EE\u83DC\u5355",
-  "Project source files and assets": "\u6574\u4E2A\u9879\u76EE\u7684\u6E90\u6587\u4EF6\u548C\u8D44\u6E90",
+  "Chat uses {0}": "\u5BF9\u8BDD\u5173\u8054\u7684\u662F\u300C{0}\u300D",
+  "No project linked to this chat": "\u5F53\u524D\u5BF9\u8BDD\u5C1A\u672A\u5173\u8054\u9879\u76EE",
+  "Viewing {0}": "\u6B63\u5728\u67E5\u770B\u300C{0}\u300D",
+  "Link this project to the current chat": "\u5C06\u6B64\u9879\u76EE\u5173\u8054\u5230\u5F53\u524D\u5BF9\u8BDD",
+  "Linked to this chat": "\u5DF2\u5173\u8054\u5F53\u524D\u5BF9\u8BDD",
+  "Linked this project to the current chat": "\u6B64\u9879\u76EE\u5DF2\u5173\u8054\u5230\u5F53\u524D\u5BF9\u8BDD",
+  "The chat switched projects. Check the link before trying again.": "\u5BF9\u8BDD\u5173\u8054\u7684\u9879\u76EE\u5DF2\u66F4\u6539\uFF0C\u8BF7\u6838\u5BF9\u540E\u91CD\u8BD5\u3002",
+  "Could not link this project. Try again.": "\u65E0\u6CD5\u5173\u8054\u6B64\u9879\u76EE\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "Copy project ID for chat": "\u590D\u5236\u9879\u76EE ID \u5230\u5BF9\u8BDD\u4E2D\u4F7F\u7528",
+  "Paste the project ID into your chat to use this project.": "\u5DF2\u590D\u5236\u9879\u76EE ID\uFF0C\u7C98\u8D34\u5230\u5BF9\u8BDD\u4E2D\u5373\u53EF\u6307\u5B9A\u6B64\u9879\u76EE\u3002",
+  "Missing images ({0})": "\u7F3A\u5931\u56FE\u7247\uFF08{0}\uFF09",
+  "Unlock this artboard to add images.": "\u89E3\u9501\u753B\u677F\u540E\u53EF\u8865\u56FE\u3002",
+  "Embed a local PNG, JPG, GIF or WebP up to 4 MB.": "\u9009\u62E9\u4E0D\u8D85\u8FC7 4 MB \u7684\u672C\u673A PNG\u3001JPG\u3001GIF \u6216 WebP\uFF0C\u56FE\u7247\u5C06\u5D4C\u5165\u753B\u677F\u3002",
+  "Choose image": "\u9009\u62E9\u56FE\u7247",
+  "Choose image for {0}": "\u4E3A\u300C{0}\u300D\u9009\u62E9\u56FE\u7247",
+  "Cannot read this image. Check the format and file size.": "\u65E0\u6CD5\u8BFB\u53D6\u56FE\u7247\uFF0C\u8BF7\u68C0\u67E5\u683C\u5F0F\u548C\u6587\u4EF6\u5927\u5C0F\u3002",
+  "Paste as locked reference": "\u7C98\u8D34\u4E3A\u9501\u5B9A\u53C2\u8003\u7A3F",
+  "Missing images \xB7 Check Properties": "\u56FE\u7247\u7F3A\u5931\uFF0C\u8BF7\u5728\u5C5E\u6027\u4E2D\u8865\u56FE",
+  "Images missing in {0}. Add them in Properties.": "\u300C{0}\u300D\u6709\u56FE\u7247\u7F3A\u5931\uFF0C\u53EF\u5728\u5C5E\u6027\u4E2D\u8865\u56FE\u3002",
+  "Delivery ZIP": "\u4EA4\u4ED8\u9009\u4E2D\u7A3F\uFF08ZIP\uFF09",
+  "Choose visible HTML artboards on this page": "\u9009\u62E9\u5F53\u524D\u9875\u7684\u53EF\u89C1\u753B\u677F\uFF0C\u5206\u522B\u5BFC\u51FA HTML",
+  "Export {0} of {1} as HTML": "\u5BFC\u51FA HTML\uFF08\u5DF2\u9009 {0}/{1}\uFF09",
+  "{0} \xB7 Current HTML and scripts only. No project history or comments.": "{0} \xB7 \u4EC5\u542B\u5F53\u524D HTML \u548C\u811A\u672C\uFF0C\u4E0D\u542B\u5386\u53F2\u7A3F\u53CA\u753B\u5E03\u6279\u6CE8\u3002",
+  "Linked files are not included. Check {0}.": "\u5916\u90E8\u6587\u4EF6\u4E0D\u4F1A\u6253\u5305\uFF0C\u8BF7\u68C0\u67E5\u300C{0}\u300D\u3002",
+  "The canvas changed before export. Review the artboards again.": "\u5BFC\u51FA\u524D\u753B\u5E03\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u753B\u677F\u3002",
+  "All pages, hidden artboards, originals and comments": "\u542B\u5168\u90E8\u9875\u9762\u3001\u9690\u85CF\u753B\u677F\u3001\u539F\u7A3F\u548C\u6279\u6CE8",
   "Project thumbnail": "\u9879\u76EE\u7F29\u7565\u56FE",
   "Project thumbnail updated": "\u5DF2\u8BBE\u7F6E\u9879\u76EE\u7F29\u7565\u56FE",
   "Project thumbnail \xB7 {0}": "\u9879\u76EE\u7F29\u7565\u56FE \xB7 {0}",
@@ -45954,6 +46430,11 @@ var zhCN = {
   "Properties / Code / Tweaks": "\u5C5E\u6027 / \u4EE3\u7801 / Tweaks",
   "Prototype \u2192 {0}": "\u539F\u578B\u8DF3\u8F6C \u2192 {0}",
   "Prototypes": "\u539F\u578B",
+  "Run prototypes": "\u8FD0\u884C\u539F\u578B",
+  "View static designs": "\u67E5\u770B\u9759\u6001\u7A3F",
+  "Move {0} to prototypes": "\u5C06\u300C{0}\u300D\u79FB\u5230\u539F\u578B",
+  "Move {0} to static designs": "\u5C06\u300C{0}\u300D\u79FB\u5230\u9759\u6001\u7A3F",
+  "Reload preview": "\u91CD\u65B0\u8F7D\u5165\u9884\u89C8",
   "Public link": "\u516C\u5F00\u94FE\u63A5",
   "Publish": "\u5171\u4EAB",
   "Publish and copy public link": "\u53D1\u5E03\u5E76\u590D\u5236\u516C\u5F00\u94FE\u63A5",
@@ -45974,6 +46455,7 @@ var zhCN = {
   "Relative": "\u76F8\u5BF9",
   "Remove comment": "\u5220\u9664\u6279\u6CE8",
   "Rename": "\u91CD\u547D\u540D",
+  "Rename artboard": "\u91CD\u547D\u540D\u753B\u677F",
   "Rename page": "\u91CD\u547D\u540D\u9875\u9762",
   "Request failed ({0})": "\u8BF7\u6C42\u5931\u8D25 ({0})",
   "Reset prototype": "\u91CD\u7F6E\u539F\u578B\u72B6\u6001",
@@ -46003,6 +46485,86 @@ var zhCN = {
   "Scale\u2026": "\u7F29\u653E\u2026",
   "Scripts and external dependencies were not loaded": "\u672A\u52A0\u8F7D\u811A\u672C\u548C\u5916\u90E8\u4F9D\u8D56",
   "Search fonts": "\u641C\u7D22\u5B57\u4F53",
+  "Create a control from a color, spacing or font size, or ask your assistant to add one.": "\u9009\u53D6\u73B0\u6709\u989C\u8272\u3001\u95F4\u8DDD\u6216\u5B57\u53F7\u6765\u521B\u5EFA\u63A7\u4EF6\uFF0C\u4E5F\u53EF\u5728\u5BF9\u8BDD\u91CC\u8BA9 AI \u6DFB\u52A0\u3002",
+  "Shared stylesheet": "\u5171\u7528\u6837\u5F0F\u8868",
+  "Row": "\u6A2A\u6392",
+  "Column": "\u7EB5\u6392",
+  "Project design system": "\u9879\u76EE\u8BBE\u8BA1\u7CFB\u7EDF",
+  "No supported files found.": "\u672A\u627E\u5230\u652F\u6301\u7684\u6587\u4EF6\u3002",
+  "Could not read the selected files.": "\u65E0\u6CD5\u8BFB\u53D6\u6240\u9009\u6587\u4EF6\u3002",
+  "Choose sources again to compare. Only names, file fingerprints and CSS colors are saved with this project.": "\u91CD\u65B0\u9009\u62E9\u6765\u6E90\u5373\u53EF\u5BF9\u6BD4\u3002\u9879\u76EE\u4EC5\u4FDD\u5B58\u6587\u4EF6\u540D\u3001\u6587\u4EF6\u6458\u8981\u4E0E CSS \u8272\u503C\u3002",
+  "Component folder": "\u7EC4\u4EF6\u76EE\u5F55",
+  "Stylesheets": "\u6837\u5F0F\u6587\u4EF6",
+  "References": "\u53C2\u8003\u7A3F",
+  "System version": "\u8BBE\u8BA1\u7CFB\u7EDF\u7248\u672C",
+  "Design rules": "\u8BBE\u8BA1\u89C4\u5219",
+  "Reading sources\u2026": "\u6B63\u5728\u8BFB\u53D6\u6765\u6E90\u2026",
+  "Review changes for {0}": "\u6838\u5BF9\u300C{0}\u300D\u7684\u53D8\u66F4",
+  "Removed": "\u5DF2\u79FB\u9664",
+  "Changed": "\u5DF2\u53D8\u66F4",
+  "Added": "\u65B0\u589E",
+  "Unchanged": "\u672A\u66F4\u6539",
+  "Forget {0}": "\u79FB\u9664 {0}",
+  "Missing component \xB7 {0}": "\u7F3A\u5C11\u7EC4\u4EF6 \xB7 {0}",
+  "Apply to this project": "\u5E94\u7528\u5230\u5F53\u524D\u9879\u76EE",
+  "Discard changes": "\u653E\u5F03\u66F4\u6539",
+  "Ancestor": "\u4E0A\u7EA7\u6765\u6E90",
+  "Style sources": "\u6837\u5F0F\u6765\u6E90",
+  "CSS declaration": "CSS \u58F0\u660E",
+  "Unknown": "\u672A\u77E5",
+  "Computed on this layer \xB7 {0}": "\u672C\u5C42\u751F\u6548\u503C \xB7 {0}",
+  "CSS value": "CSS \u503C",
+  "Only this layer": "\u53EA\u6539\u672C\u5C42",
+  "Change shared rule \xB7 {0} matches": "\u4FEE\u6539\u5171\u7528\u89C4\u5219 \xB7 \u5339\u914D {0} \u9879",
+  "Matches are direct. Cascading styles may affect descendants.": "\u4EC5\u7EDF\u8BA1\u76F4\u63A5\u5339\u914D\u7684\u5143\u7D20\uFF0C\u7EE7\u627F\u6837\u5F0F\u4E5F\u53EF\u80FD\u5F71\u54CD\u540E\u4EE3\u3002",
+  "No inline or local CSS rules found. Inspect the full source below.": "\u672A\u627E\u5230\u884C\u5185\u6216\u672C\u5730\u89C4\u5219\uFF0C\u53EF\u67E5\u9605\u4E0B\u65B9\u6E90\u7801\u3002",
+  "Create a tweak from a style": "\u4ECE\u6837\u5F0F\u521B\u5EFA\u5FAE\u8C03",
+  "Style to control": "\u8981\u5FAE\u8C03\u7684\u6837\u5F0F",
+  "Control name": "\u63A7\u4EF6\u540D\u79F0",
+  "Same selector and property on this page": "\u672C\u9875\u9009\u62E9\u5668\u548C\u5C5E\u6027\u76F8\u540C\u7684\u753B\u677F",
+  "Link tweak to {0}": "\u5173\u8054\u5FAE\u8C03\u5230\u300C{0}\u300D",
+  "Create control on {0} artboards": "\u4E3A {0} \u5F20\u753B\u677F\u521B\u5EFA\u63A7\u4EF6",
+  "Create control on this artboard": "\u4E3A\u5F53\u524D\u753B\u677F\u521B\u5EFA\u63A7\u4EF6",
+  "Select an unlocked artboard with a hex or RGB color, spacing or font size in px and fewer than 12 controls.": "\u8BF7\u9009\u62E9\u672A\u9501\u5B9A\u4E14\u5FAE\u8C03\u5C11\u4E8E 12 \u9879\u7684\u753B\u677F\uFF0C\u652F\u6301\u5341\u516D\u8FDB\u5236\u6216 RGB \u989C\u8272\uFF0C\u4EE5\u53CA\u7528 px \u8BBE\u7F6E\u7684\u95F4\u8DDD\u548C\u5B57\u53F7\u3002",
+  "Edits affect linked artboards. Reset affects this one only.": "\u8C03\u6574\u65F6\u540C\u6B65\u5173\u8054\u753B\u677F\uFF0C\u91CD\u7F6E\u4EC5\u6062\u590D\u6B64\u753B\u677F\u3002",
+  "Fit height to content": "\u9AD8\u5EA6\u9002\u5E94\u5185\u5BB9",
+  "Measuring content\u2026": "\u6D4B\u91CF\u5185\u5BB9\u4E2D\u2026",
+  "Unable to measure this artboard.": "\u65E0\u6CD5\u6D4B\u91CF\u6B64\u753B\u677F\u3002",
+  "Apply height": "\u5E94\u7528\u9AD8\u5EA6",
+  "Layout grid": "\u5E03\u5C40\u7F51\u683C",
+  "Show grid": "\u663E\u793A\u7F51\u683C",
+  "Grid type": "\u7F51\u683C\u7C7B\u578B",
+  "Count": "\u6570\u91CF",
+  "Gutter": "\u680F\u8DDD",
+  "Copy grid to": "\u590D\u5236\u7F51\u683C\u5230",
+  "Choose an artboard": "\u9009\u62E9\u753B\u677F",
+  "Copy grid": "\u590D\u5236\u7F51\u683C",
+  "Grid copied to {0}": "\u5DF2\u590D\u5236\u7F51\u683C\u5230\u300C{0}\u300D",
+  "Object snapping": "\u5BF9\u8C61\u5438\u9644",
+  "Grid spacing exceeds the artboard size.": "\u7F51\u683C\u95F4\u8DDD\u8D85\u8FC7\u753B\u677F\u5C3A\u5BF8\u3002",
+  "Search layers": "\u641C\u7D22\u56FE\u5C42",
+  "Layer tree height": "\u56FE\u5C42\u6811\u9AD8\u5EA6",
+  "Layers": "\u56FE\u5C42",
+  "SVG is one layer. Inspect its paths in Code.": "SVG \u6309\u5355\u4E2A\u56FE\u5C42\u663E\u793A\uFF0C\u53EF\u5728\u4EE3\u7801\u4E2D\u67E5\u770B\u8DEF\u5F84\u3002",
+  "Deeper layers are available in Code.": "\u66F4\u6DF1\u7684\u56FE\u5C42\u8BF7\u5728\u4EE3\u7801\u4E2D\u67E5\u770B\u3002",
+  "The parent {0} layout controls placement.": "\u5F53\u524D\u5143\u7D20\u7684\u4F4D\u7F6E\u7531\u7236\u7EA7 {0} \u5E03\u5C40\u51B3\u5B9A\u3002",
+  "Select parent container": "\u9009\u7236\u5BB9\u5668",
+  "Spacing and fill overrides": "\u95F4\u8DDD\u4E0E\u586B\u5145\u8986\u76D6",
+  "Corners, edges and overflow": "\u5206\u89D2\u3001\u5206\u8FB9\u4E0E\u6EA2\u51FA",
+  "Clear override for {0}": "\u6E05\u9664 {0} \u7684\u5C40\u90E8\u8986\u76D6",
+  "Top left": "\u5DE6\u4E0A",
+  "Top right": "\u53F3\u4E0A",
+  "Bottom right": "\u53F3\u4E0B",
+  "Bottom left": "\u5DE6\u4E0B",
+  "Horizontal overflow": "\u6A2A\u5411\u6EA2\u51FA",
+  "Vertical overflow": "\u7EB5\u5411\u6EA2\u51FA",
+  "Aspect ratio": "\u5BBD\u9AD8\u6BD4",
+  "Top": "\u4E0A",
+  "Bottom": "\u4E0B",
+  "Margin": "\u5916\u8FB9\u8DDD",
+  "Border style": "\u8FB9\u6846\u6837\u5F0F",
+  "Computed values. Reset removes this local setting only.": "\u663E\u793A\u751F\u6548\u503C\uFF0C\u91CD\u7F6E\u53EA\u79FB\u9664\u5F53\u524D\u5C40\u90E8\u8BBE\u7F6E\u3002",
+  "Invalid CSS value": "CSS \u503C\u65E0\u6548",
   "Search styles": "\u641C\u7D22\u6837\u5F0F",
   "Select all": "\u5168\u9009",
   "Select an artboard to adjust its controls.": "\u9009\u4E2D\u4E00\u4E2A\u753B\u677F\uFF0C\u8C03\u8282 AI \u4E3A\u5B83\u51C6\u5907\u7684\u53C2\u6570\u3002",
@@ -46083,7 +46645,8 @@ var zhCN = {
   "View all artboards": "\u591A\u753B\u677F\u767D\u677F\u89C6\u56FE",
   "View update": "\u67E5\u770B\u66F4\u65B0",
   "View update for Open Design {0}": "\u67E5\u770B\u66F4\u65B0\uFF0COpen Design {0}",
-  "Web page with its images and code (.zip)": "\u5305\u542B\u56FE\u7247\u548C\u4EE3\u7801\u7684\u7F51\u9875 (.zip)",
+  "HTML with embedded assets (.zip)": "HTML \u4E0E\u5DF2\u5D4C\u5165\u7684\u8D44\u6E90 (.zip)",
+  "{0} linked assets excluded": "\u4E0D\u542B {0} \u4E2A\u5916\u90E8\u8D44\u6E90",
   "Weight": "\u5B57\u91CD",
   "Weight: {0}": "\u5B57\u91CD\uFF1A{0}",
   "What did you do, what happened, and what did you expect?": "\u4F60\u505A\u4E86\u4EC0\u4E48\uFF1F\u770B\u5230\u4E86\u4EC0\u4E48\uFF1F\u5E0C\u671B\u600E\u6837\u6539\u8FDB\uFF1F",
@@ -46092,7 +46655,39 @@ var zhCN = {
   "Wrap in grid": "\u8F6C\u4E3A\u7F51\u683C\u5E03\u5C40",
   "You": "\u4F60",
   "You can send the saved file to the plugin maintainer.": "\u4FDD\u5B58\u6587\u4EF6\u540E\uFF0C\u53EF\u53D1\u7ED9\u63D2\u4EF6\u5206\u4EAB\u4EBA\u3002",
-  "ZIP archive": "ZIP \u538B\u7F29\u5305",
+  "Project backup (ZIP)": "\u5B8C\u6574\u9879\u76EE\u5907\u4EFD\uFF08ZIP\uFF09",
+  "Export selection": "\u5BFC\u51FA\u9009\u533A",
+  "Close crop preview": "\u5173\u95ED\u88C1\u5207\u9884\u89C8",
+  "Selection preview": "\u9009\u533A\u9884\u89C8",
+  "Reduce the scale below 200 megapixels.": "\u8BF7\u964D\u4F4E\u500D\u7387\uFF0C\u8F93\u51FA\u9700\u5C0F\u4E8E 2 \u4EBF\u50CF\u7D20\u3002",
+  "JPEG background": "JPEG \u5E95\u8272",
+  "Save image": "\u4FDD\u5B58\u56FE\u7247",
+  "{0} PDF pages": "\u5171 {0} \u9875 PDF",
+  "Check page count": "\u6838\u5BF9\u9875\u6570",
+  "{0} pp.": "{0} \u9875",
+  "Paper size": "\u7EB8\u5F20\u5C3A\u5BF8",
+  "Original size \xB7 one page each": "\u539F\u5C3A\u5BF8 \xB7 \u4E00\u677F\u4E00\u9875",
+  "A4 \xB7 paginated": "A4 \xB7 \u5206\u9875",
+  "Letter \xB7 paginated": "Letter \xB7 \u5206\u9875",
+  "Backup": "\u5907\u4EFD",
+  "Read-only": "\u53EA\u8BFB\u9884\u89C8",
+  "Visible artboards only. Play runs the included scripts. Saving a copy keeps it on this device.": "\u4EC5\u663E\u793A\u53EF\u89C1\u753B\u677F\u3002\u64AD\u653E\u65F6\u5C06\u8FD0\u884C\u753B\u677F\u811A\u672C\u3002\u4FDD\u5B58\u526F\u672C\u53EA\u5728\u672C\u673A\u751F\u6210\u6587\u4EF6\u3002",
+  "Read-only review": "\u53EA\u8BFB\u8BC4\u5BA1",
+  "Private project data for your own records. Use Delivery ZIP to send selected artboards.": "\u5B8C\u6574\u9879\u76EE\u542B\u79C1\u6709\u8D44\u6599\uFF0C\u5EFA\u8BAE\u81EA\u884C\u4FDD\u7BA1\u3002\u5BF9\u5916\u4EA4\u4ED8\u8BF7\u4F7F\u7528\u300C\u4EA4\u4ED8\u9009\u4E2D\u7A3F\u300D\u3002",
+  "Files stay on your device. Use Publish to upload a preview.": "\u5BFC\u51FA\u7684\u6587\u4EF6\u7559\u5728\u672C\u673A\u3002\u9700\u8981\u4E0A\u4F20\u9884\u89C8\u65F6\uFF0C\u8BF7\u9009\u62E9\u300C\u5171\u4EAB\u300D\u3002",
+  "Play prototype": "\u64AD\u653E\u539F\u578B",
+  "Inspect design": "\u67E5\u770B\u6807\u6CE8",
+  "Click a reference, then hover to measure gaps.": "\u70B9\u51FB\u4E00\u4E2A\u5143\u7D20\uFF0C\u518D\u60AC\u505C\u5230\u53E6\u4E00\u5143\u7D20\u67E5\u770B\u95F4\u8DDD\u3002",
+  "Codex marketplace": "Codex \u63D2\u4EF6\u5E02\u573A",
+  "Local test lab": "\u672C\u673A\u6D4B\u8BD5\u53F0",
+  "Local build": "\u672C\u5730\u6784\u5EFA",
+  "Source not reported": "\u5B89\u88C5\u6765\u6E90\u672A\u77E5",
+  "Update and verify": "\u66F4\u65B0\u4E0E\u7248\u672C\u6838\u5BF9",
+  "Update via the original installer or Codex marketplace. Restart Codex, then check this version in a new chat.": "\u6CBF\u7528\u539F\u5B89\u88C5\u5305\u6216 Codex \u63D2\u4EF6\u5E02\u573A\u7684\u66F4\u65B0\u65B9\u5F0F\u3002\u66F4\u65B0\u540E\u91CD\u542F Codex\uFF0C\u5728\u65B0\u5BF9\u8BDD\u4E2D\u6253\u5F00\u53CD\u9988\u6838\u5BF9\u7248\u672C\u3002",
+  "For private reports, request a private contact in Support. An offline file is only saved locally.": "\u79C1\u5BC6\u95EE\u9898\u8BF7\u6309\u652F\u6301\u6307\u5357\u7D22\u53D6\u79C1\u4E0B\u8054\u7CFB\u65B9\u5F0F\u3002\u79BB\u7EBF\u6587\u4EF6\u53EA\u4FDD\u5B58\u5728\u672C\u673A\u3002",
+  "Support guide": "\u652F\u6301\u6307\u5357",
+  "Steps\nExpected\nActual\nDevice and host\nRemove links, names and secrets before sharing.": "\u590D\u73B0\u6B65\u9AA4\n\u9884\u671F\u8868\u73B0\n\u5B9E\u9645\u8868\u73B0\n\u8BBE\u5907\u548C\u5BBF\u4E3B\n\u5206\u4EAB\u524D\u8BF7\u79FB\u9664\u94FE\u63A5\u3001\u59D3\u540D\u548C\u51ED\u636E\u3002",
+  "Use a template": "\u4F7F\u7528\u6A21\u677F",
   "Zoom": "\u7F29\u653E",
   "Zoom in": "\u653E\u5927",
   "Zoom out": "\u7F29\u5C0F",
@@ -46152,11 +46747,23 @@ function feedbackDocument(details, language2) {
 }
 
 // src/utils/clipboardSvg.ts
-function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
+function serializeDomToSvg(nodes, viewportScale = 1, pageBounds, rasterize, strictEffects = false) {
   const ns = "http://www.w3.org/2000/svg";
   if (!nodes.length || !Number.isFinite(viewportScale) || viewportScale <= 0) return null;
   const roots = nodes.filter((el) => !nodes.some((other) => other !== el && other.contains(el)));
-  const boxes = roots.map((el) => el.getBoundingClientRect());
+  const bleed = (style) => {
+    if (!rasterize) return 0;
+    const shadows = style.boxShadow.split(/,\s*(?![^(]*\))/).map((shadow) => {
+      const [x2 = 0, y = 0, blur2 = 0, spread = 0] = [...shadow.matchAll(/(-?[\d.]+)px/g)].map((m) => +m[1]);
+      return shadow.includes("inset") ? 0 : Math.max(Math.abs(x2), Math.abs(y)) + 1.5 * blur2 + spread;
+    });
+    const blur = Number(style.filter.match(/blur\(([\d.]+)px/)?.[1] || 0);
+    return Math.min(256, Math.ceil(Math.max(0, ...shadows, blur * 3)));
+  };
+  const boxes = roots.map((el) => {
+    const r = el.getBoundingClientRect(), pad = pageBounds ? 0 : bleed(getComputedStyle(el)) * viewportScale;
+    return { left: r.left - pad, top: r.top - pad, right: r.right + pad, bottom: r.bottom + pad };
+  });
   const left = pageBounds ? pageBounds.x - window.scrollX : Math.min(...boxes.map((b) => b.left));
   const top = pageBounds ? pageBounds.y - window.scrollY : Math.min(...boxes.map((b) => b.top));
   const width = pageBounds?.width ?? (Math.max(...boxes.map((b) => b.right)) - left) / viewportScale;
@@ -46171,30 +46778,66 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
   const pen = document.createElement("canvas").getContext("2d");
   const invisible = (color) => !color || color === "transparent" || color === "rgba(0, 0, 0, 0)";
   let canvasBackgroundSource;
+  const raster = (el, parent, layer, pad = 0) => {
+    if (!rasterize) return false;
+    const r = el.getBoundingClientRect();
+    const x2 = Math.max(0, (r.left - left) / viewportScale - pad);
+    const y = Math.max(0, (r.top - top) / viewportScale - pad);
+    const w = Math.min(width, (r.right - left) / viewportScale + pad) - x2;
+    const h = Math.min(height, (r.bottom - top) / viewportScale + pad) - y;
+    if (w <= 0 || h <= 0) return true;
+    const href = rasterize(el, layer, { x: x2 + left + scrollX, y: y + top + scrollY, width: w, height: h });
+    parent.append(make("image", { x: x2, y, width: w, height: h, preserveAspectRatio: "none", href }));
+    return true;
+  };
   if (pageBounds) {
     const root = document.documentElement;
     const rootStyle = getComputedStyle(root);
     if (rootStyle.backgroundImage !== "none") return null;
     canvasBackgroundSource = invisible(rootStyle.backgroundColor) ? document.body : root;
     const background = getComputedStyle(canvasBackgroundSource);
-    if (background.backgroundImage !== "none") return null;
     svg.append(make("rect", { x: 0, y: 0, width, height, fill: invisible(background.backgroundColor) ? "white" : background.backgroundColor }));
   }
-  const allowedSvg = /^(svg|g|defs|rect|circle|ellipse|path|line|polyline|polygon|linearGradient|radialGradient|stop|clipPath|title|desc|text|tspan|use|symbol)$/;
-  const svgAttrs = /^(id|viewBox|preserveAspectRatio|d|points|x|y|dx|dy|width|height|r|rx|ry|cx|cy|x1|x2|y1|y2|fx|fy|fr|gradientUnits|gradientTransform|spreadMethod|offset|transform|clipPathUnits|textLength|lengthAdjust)$/;
+  const localPaint = (raw) => {
+    const value = raw.replaceAll(document.baseURI.split("#")[0] + "#", "#");
+    return !value.includes("url(") || /^url\(["']?#[\w:.-]+["']?\)(?:\s+(?:none|rgba?\([^)]+\)))?$/.test(value) ? value : "";
+  };
+  const safeImage = (url) => url.length <= 24 * 1024 * 1024 && /^data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/|gif;base64,R0lGOD|webp;base64,UklGR)[A-Za-z0-9+/]*={0,2}$/i.test(url);
+  const allowedSvg = /^(svg|g|defs|rect|circle|ellipse|path|line|polyline|polygon|linearGradient|radialGradient|stop|clipPath|title|desc|text|tspan|use|symbol|image|pattern|filter|feTurbulence|mask)$/;
+  const svgAttrs = /^(id|viewBox|preserveAspectRatio|d|points|x|y|dx|dy|width|height|r|rx|ry|cx|cy|x1|x2|y1|y2|fx|fy|fr|gradientUnits|gradientTransform|spreadMethod|offset|transform|clipPathUnits|textLength|lengthAdjust|patternUnits|patternContentUnits|patternTransform|filterUnits|baseFrequency|numOctaves|seed|stitchTiles|type|maskUnits|maskContentUnits)$/;
   const paints = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "stop-color", "stop-opacity", "clip-path", "clip-rule", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor"];
+  const references = /* @__PURE__ */ new Set();
   const mirrorSvg = (source) => {
     if (!allowedSvg.test(source.localName)) return null;
     const copy = make(source.localName, {});
     for (const { name, value } of Array.from(source.attributes)) {
       if (svgAttrs.test(name)) copy.setAttribute(name, value);
-      if ((name === "href" || name === "xlink:href") && value.startsWith("#")) copy.setAttribute("href", value);
+      if (name === "href" || name === "xlink:href") {
+        if (!value.startsWith("#") && !(source.localName === "image" && safeImage(value))) return null;
+        if (value.startsWith("#")) references.add(value.slice(1));
+        copy.setAttribute("href", value);
+      }
     }
     const style = getComputedStyle(source);
     for (const key of paints) {
-      const value = style.getPropertyValue(key).replaceAll(document.baseURI.split("#")[0] + "#", "#");
-      if (value && !/url\(\s*["']?(?!#)[^"'#\s]/i.test(value)) copy.setAttribute(key, value);
+      const value = localPaint(style.getPropertyValue(key));
+      if (value) copy.setAttribute(key, value);
     }
+    if (style.filter !== "none") {
+      const filter = localPaint(style.filter);
+      if (!filter.startsWith("url(")) return null;
+      copy.setAttribute("filter", filter);
+    }
+    if (source.hasAttribute("mask")) {
+      const mask = localPaint(source.getAttribute("mask"));
+      if (!mask.startsWith("url(")) return null;
+      copy.setAttribute("mask", mask);
+    }
+    for (const attr of copy.attributes) {
+      const id = attr.value.match(/^url\(\s*["']?#([\w:.-]+)["']?\s*\)/)?.[1];
+      if (id) references.add(id);
+    }
+    if (style.mixBlendMode !== "normal") copy.setAttribute("style", "mix-blend-mode:" + style.mixBlendMode);
     for (const child of Array.from(source.childNodes)) {
       if (child instanceof Element) {
         const mirrored = mirrorSvg(child);
@@ -46250,11 +46893,14 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
     }
   };
   let gradientIndex = 0;
-  const linearPaint = (image, w, h) => {
-    const match = image.match(/^(repeating-)?linear-gradient\((?:(to right|90deg|to bottom|180deg), )?(.+)\)$/);
-    if (!match) return null;
-    const horizontal = match[2] === "to right" || match[2] === "90deg";
-    const size = horizontal ? w : h;
+  const linearPaint = (image, x2, y, w, h) => {
+    const match = image.match(/^(repeating-)?linear-gradient\((?:(to right|to left|to top|to bottom|-?[\d.]+deg), )?(.+)\)$/);
+    if (!match || !w || !h) return null;
+    const direction = match[2] || "to bottom";
+    const degrees = direction.endsWith("deg") ? parseFloat(direction) : ["to top", "to right", "to bottom", "to left"].indexOf(direction) * 90;
+    const radians = degrees * Math.PI / 180;
+    const dx = Math.sin(radians), dy = -Math.cos(radians);
+    const size = Math.abs(dx * w) + Math.abs(dy * h);
     const stops = match[3].split(/,\s*(?=rgba?\()/);
     const colors = [];
     for (const [i2, stop] of stops.entries()) {
@@ -46266,10 +46912,14 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
     const length = match[1] ? colors.at(-1)?.pos : size;
     if (!length || !size || match[1] && colors[0].pos !== 0) return null;
     const id = "dc-gradient-" + ++gradientIndex;
+    const x1 = x2 + (w - dx * size) / 2, y1 = y + (h - dy * size) / 2;
     const gradient = make("linearGradient", {
       id,
-      x2: horizontal ? length / size : 0,
-      y2: horizontal ? 0 : length / size,
+      gradientUnits: "userSpaceOnUse",
+      x1,
+      y1,
+      x2: x1 + dx * length,
+      y2: y1 + dy * length,
       spreadMethod: match[1] ? "repeat" : "pad"
     });
     for (const { pos, rgb, alpha } of colors) gradient.append(make("stop", { offset: pos / length, "stop-color": rgb, "stop-opacity": alpha }));
@@ -46279,7 +46929,7 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
     return "url(#" + id + ")";
   };
   const paint = (el, parent) => {
-    if (el.matches("style,script,template,[data-resize-handle],[data-dc-slot],[data-overlay-family]")) return true;
+    if (el.matches("style,script,template,input[type=hidden],[data-resize-handle],[data-dc-slot],[data-overlay-family]")) return true;
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return true;
     const r = el.getBoundingClientRect();
@@ -46287,44 +46937,45 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
     const w = r.width / viewportScale, h = r.height / viewportScale;
     const m = new DOMMatrixReadOnly(style.transform === "none" ? void 0 : style.transform);
     const translation = m.is2D && m.a === 1 && m.d === 1 && !m.b && !m.c;
+    const snapshot2 = () => raster(el, parent, "tree", bleed(style));
     if (el instanceof SVGSVGElement) {
       const copy = mirrorSvg(el);
-      if (!copy || !w || !h) return false;
+      if (!copy || !w || !h) return snapshot2();
       copy.removeAttribute("transform");
       copy.setAttribute("x", String(x2));
       copy.setAttribute("y", String(y));
       copy.setAttribute("width", String(w));
       copy.setAttribute("height", String(h));
       if (!translation) {
-        if (!m.is2D || Math.abs(m.a) !== 1 || Math.abs(m.d) !== 1 || m.b || m.c) return false;
+        if (!m.is2D || Math.abs(m.a) !== 1 || Math.abs(m.d) !== 1 || m.b || m.c) return snapshot2();
         const g = make("g", { transform: "translate(" + (m.a < 0 ? 2 * x2 + w : 0) + " " + (m.d < 0 ? 2 * y + h : 0) + ") scale(" + m.a + " " + m.d + ")" });
         g.append(copy);
         parent.append(g);
       } else parent.append(copy);
       return true;
     }
-    if (!(el instanceof HTMLElement) || el.matches("img,video,iframe,canvas,object,embed,input,select,textarea") || !translation || style.clipPath !== "none" || style.maskImage !== "none" || style.filter !== "none") return false;
-    for (const pseudo of ["::before", "::after"]) {
-      const content = getComputedStyle(el, pseudo).content;
-      if (content && content !== "normal" && content !== "none") return false;
-    }
+    if (!(el instanceof HTMLElement) || el.matches("iframe,object,embed,video,audio,input[type=password],input[type=file]")) return false;
+    if (!translation || style.clipPath !== "none" || style.maskImage !== "none" || style.filter !== "none" || style.writingMode !== "horizontal-tb" || style.textShadow !== "none" || el.matches("input,select,textarea")) return snapshot2();
     const group = make("g", {});
     if (Number(style.opacity) !== 1) group.setAttribute("opacity", style.opacity);
     const border = parseFloat(style.borderTopWidth) || 0;
     const fill = el !== canvasBackgroundSource && !invisible(style.backgroundColor);
-    const image = style.backgroundImage === "none" ? null : linearPaint(style.backgroundImage, w, h);
-    if (style.backgroundImage !== "none" && !image) return false;
-    if (fill || border || image) {
-      const radius = style.borderTopLeftRadius.split(" ");
-      const radiusPx = (size, side) => size.endsWith("%") ? parseFloat(size) * side / 100 : parseFloat(size) || 0;
+    const image = style.backgroundImage === "none" ? null : linearPaint(style.backgroundImage, x2, y, w, h);
+    const radius = style.borderTopLeftRadius.split(" ");
+    const radiusPx = (size, side) => size.endsWith("%") ? parseFloat(size) * side / 100 : parseFloat(size) || 0;
+    const rx = radiusPx(radius[0], w), ry = radiusPx(radius[1] ?? radius[0], h);
+    const differentSides = [style.borderRight, style.borderBottom, style.borderLeft].some((side) => side !== style.borderTop);
+    if (style.backgroundImage !== "none" && !image || (rasterize || strictEffects) && (style.boxShadow !== "none" || differentSides || border && style.borderTopStyle !== "solid")) {
+      if (!raster(el, group, "box", bleed(style))) return false;
+    } else if (fill || border || image) {
       const rect = make("rect", {
         x: x2 + border / 2,
         y: y + border / 2,
         width: Math.max(0, w - border),
         height: Math.max(0, h - border),
         fill: fill ? style.backgroundColor : "none",
-        rx: radiusPx(radius[0], w),
-        ry: radiusPx(radius[1] ?? radius[0], h)
+        rx,
+        ry
       });
       if (image) {
         if (fill) group.append(rect.cloneNode());
@@ -46336,10 +46987,42 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
       }
       group.append(rect);
     }
-    for (const child of Array.from(el.childNodes)) {
-      if (child instanceof Text) addText(child, style, group);
-      else if (child instanceof Element && !paint(child, group)) return false;
+    let content = group;
+    if (style.overflowX === "hidden" || style.overflowY === "hidden" || el.matches("img,canvas") && (rx || ry)) {
+      const id = "dc-clip-" + ++gradientIndex;
+      const clip = make("clipPath", { id });
+      clip.append(make("rect", { x: x2, y, width: w, height: h, rx, ry }));
+      content = make("g", { "clip-path": "url(#" + id + ")" });
+      group.append(clip, content);
     }
+    if (el instanceof HTMLImageElement || el instanceof HTMLCanvasElement) {
+      let href = "";
+      if (el instanceof HTMLImageElement) {
+        if (!el.naturalWidth) return false;
+        href = el.currentSrc || el.src;
+        if (!safeImage(href) || !["fill", "contain", "cover"].includes(style.objectFit) || style.objectFit !== "fill" && style.objectPosition !== "50% 50%") return snapshot2();
+      } else {
+        if (!el.width || !el.height || el.width * el.height > 16e6) return false;
+        try {
+          href = el.toDataURL("image/png");
+        } catch {
+          return false;
+        }
+        if (!safeImage(href)) return false;
+      }
+      const preserveAspectRatio = style.objectFit === "cover" ? "xMidYMid slice" : style.objectFit === "contain" ? "xMidYMid meet" : "none";
+      content.append(make("image", { x: x2, y, width: w, height: h, href, preserveAspectRatio }));
+    }
+    const pseudo = (side) => {
+      const value = getComputedStyle(el, "::" + side).content;
+      return !value || value === "normal" || value === "none" || raster(el, content, side, 48);
+    };
+    if (!pseudo("before")) return false;
+    for (const child of Array.from(el.childNodes)) {
+      if (child instanceof Text) addText(child, style, content);
+      else if (child instanceof Element && !paint(child, content)) return false;
+    }
+    if (!pseudo("after")) return false;
     if (el instanceof HTMLLIElement && style.listStyleType !== "none") {
       const firstLine = group.querySelector("text");
       if (!firstLine || !["decimal", "disc", "circle", "square"].includes(style.listStyleType)) return false;
@@ -46357,6 +47040,21 @@ function serializeDomToSvg(nodes, viewportScale = 1, pageBounds) {
     return true;
   };
   if (!roots.every((el) => paint(el, svg)) || !svg.childElementCount) return null;
+  if (references.size) {
+    const ids = new Set(Array.from(svg.querySelectorAll("[id]"), (el) => el.id));
+    const defs = make("defs", {});
+    for (const id of references) {
+      if (ids.has(id)) continue;
+      const original = document.getElementById(id);
+      if (!(original instanceof SVGElement) || defs.childElementCount >= 256) return null;
+      const definition = mirrorSvg(original);
+      if (!definition) return null;
+      defs.append(definition);
+      ids.add(id);
+      for (const node2 of definition.querySelectorAll("[id]")) ids.add(node2.id);
+    }
+    if (defs.childElementCount) svg.prepend(defs);
+  }
   return new XMLSerializer().serializeToString(svg);
 }
 
@@ -46376,6 +47074,12 @@ var import_subprotocol = __toESM(require_subprotocol(), 1);
 var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
+
+// src/utils/outputOptions.ts
+function paperSize(paper, board) {
+  if (paper === "artboard") return [board.width / 96, board.height / 96];
+  return paper === "letter" ? [8.5, 11] : [210 / 25.4, 297 / 25.4];
+}
 
 // server/chromeRenderer.ts
 async function createChromeRenderer() {
@@ -46529,6 +47233,10 @@ async function createChromeRenderer() {
         await call("Page.enable");
         await call("Emulation.setDeviceMetricsOverride", { width: input.width, height: input.height, deviceScaleFactor: input.scale || 2, mobile: false });
         await call("Emulation.setScriptExecutionDisabled", { value: true });
+        if (format === "svg") {
+          await call("Network.enable");
+          await call("Network.setBlockedURLs", { urls: ["http://*", "https://*", "file://*", "ftp://*"] });
+        }
         await navigate(sessionId, `data:text/html;base64,${Buffer.from(input.html).toString("base64")}`);
         const evaluate = async (expression) => {
           const result = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
@@ -46538,17 +47246,59 @@ async function createChromeRenderer() {
         await evaluate("document.fonts.ready.then(() => true)");
         if (format === "pdf") {
           await call("Emulation.setEmulatedMedia", { media: "screen" });
-          const { data: data2 } = await call("Page.printToPDF", { printBackground: true, displayHeaderFooter: false, paperWidth: 8.2677, paperHeight: 11.6929, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0, preferCSSPageSize: false });
-          return Buffer.from(data2, "base64");
+          const paper = input.paper || "a4";
+          const [paperWidth, paperHeight] = paperSize(paper, input);
+          const fixed = paper === "artboard";
+          const css = "@page{size:" + paperWidth + "in " + paperHeight + "in!important;margin:0!important}" + (fixed ? "html,body{overflow:hidden!important}" : "p,li{orphans:2;widows:2}img,tr,figure{break-inside:avoid}");
+          await evaluate(`(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.append(s);return true})()`);
+          if (fixed) await evaluate(`(() => {
+            for (const el of document.querySelectorAll('body,body *')) {
+              for (const side of ['before', 'after', 'inside']) {
+                el.style?.setProperty('break-' + side, 'auto', 'important');
+              }
+            }
+            return true;
+          })()`);
+          const { data: data2 } = await call("Page.printToPDF", {
+            printBackground: true,
+            displayHeaderFooter: false,
+            paperWidth,
+            paperHeight,
+            marginTop: 0,
+            marginBottom: 0,
+            marginLeft: 0,
+            marginRight: 0,
+            preferCSSPageSize: true,
+            ...fixed ? { pageRanges: "1" } : {}
+          });
+          if (!fixed) return Buffer.from(data2, "base64");
+          const { PDFDocument } = await Promise.resolve().then(() => __toESM(require_cjs(), 1));
+          const pdf = await PDFDocument.load(Buffer.from(data2, "base64"));
+          pdf.getPage(0).setSize(input.width * 0.75, input.height * 0.75);
+          return Buffer.from(await pdf.save());
         }
         const selector = input.selector || "";
-        const snapshot = await evaluate(`(${exportSnapshot.toString()})(${JSON.stringify(selector)}, ${format === "svg" ? serializeDomToSvg.toString() : "null"})`);
-        if (snapshot.error) throw new Error(snapshot.error);
-        if (format === "svg") return Buffer.from(snapshot.svg);
-        if (selector) await call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
-        const clip = snapshot.rect;
+        const snapshot2 = await evaluate(`(${exportSnapshot.toString()})(${JSON.stringify(selector)}, ${format === "svg" ? serializeDomToSvg.toString() : "null"})`);
+        if (snapshot2.error) throw new Error(snapshot2.error);
+        if (snapshot2.svg) return Buffer.from(snapshot2.svg);
+        if (selector || format === "svg") {
+          const rgb = parseInt(input.background?.slice(1) || "ffffff", 16);
+          const color = format === "jpeg" ? { r: rgb >> 16 & 255, g: rgb >> 8 & 255, b: rgb & 255, a: 1 } : { r: 0, g: 0, b: 0, a: 0 };
+          await call("Emulation.setDefaultBackgroundColorOverride", { color });
+        }
+        const clip = snapshot2.rect;
         if (clip.width * clip.height * (input.scale || 2) ** 2 > 2e8) throw new Error("\u753B\u677F\u8FC7\u5927\uFF0C\u8BF7\u4F7F\u7528 PNG 1\xD7 \u6216 PDF \u5BFC\u51FA");
-        const { data } = await call("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
+        const { data } = await call("Page.captureScreenshot", {
+          format: format === "svg" ? "png" : format,
+          ...format === "jpeg" && { quality: 94 },
+          fromSurface: true,
+          captureBeyondViewport: true,
+          clip: { ...clip, scale: 1 }
+        });
+        if (format === "svg") {
+          const { width, height } = clip;
+          return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-dc-raster="full"><image width="${width}" height="${height}" href="data:image/png;base64,${data}"/></svg>`);
+        }
         return Buffer.from(data, "base64");
       } finally {
         await send2("Target.closeTarget", { targetId }).catch(() => {
@@ -46567,23 +47317,57 @@ function exportSnapshot(selector, toSvg) {
   const boxes = targets.map((target) => target.getBoundingClientRect());
   const left = Math.min(...boxes.map((box) => box.left));
   const top = Math.min(...boxes.map((box) => box.top));
+  const root = document.documentElement;
+  const clipped = (axis) => [root, document.body].some((el) => /^(hidden|clip)$/.test(getComputedStyle(el)[axis]));
   const rect = selector ? {
     x: Math.max(0, left + scrollX),
     y: Math.max(0, top + scrollY),
     width: Math.max(...boxes.map((box) => box.right)) - left,
     height: Math.max(...boxes.map((box) => box.bottom)) - top
-  } : { x: 0, y: 0, width: Math.max(innerWidth, document.documentElement.scrollWidth), height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body.scrollHeight) };
+  } : {
+    x: 0,
+    y: 0,
+    width: clipped("overflowX") ? innerWidth : Math.max(innerWidth, root.scrollWidth),
+    height: clipped("overflowY") ? innerHeight : Math.max(innerHeight, root.scrollHeight, document.body.scrollHeight)
+  };
   if (!rect.width || !rect.height) return { error: "\u6240\u9009\u5143\u7D20\u6CA1\u6709\u53EF\u5BFC\u51FA\u7684\u5C3A\u5BF8" };
   if (toSvg) {
-    const svg = toSvg(targets, 1, selector ? void 0 : rect);
-    return svg ? { rect, svg } : { error: "\u6240\u9009\u5185\u5BB9\u65E0\u6CD5\u8F6C\u6362\u4E3A\u77E2\u91CF\u56FE\uFF0C\u8BF7\u4F7F\u7528 Copy as PNG" };
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    if (selector && !targets.some(visible)) return { error: "\u6240\u9009\u5143\u7D20\u6CA1\u6709\u53EF\u5BFC\u51FA\u7684\u5C3A\u5BF8" };
+    const missing = { error: "\u56FE\u7247\u672A\u80FD\u52A0\u8F7D\uFF0C\u8BF7\u5148\u5D4C\u5165\u56FE\u7247\u6216\u4FEE\u590D\u8D44\u6E90" };
+    const local = (url) => /^data:image\//i.test(url) || url.startsWith("#");
+    for (const node2 of document.querySelectorAll("*")) {
+      if (selector && !targets.some((target) => target.contains(node2))) continue;
+      if (!visible(node2)) continue;
+      if (node2.matches("input[type=password],input[type=file]")) {
+        return { error: "\u6240\u9009\u5185\u5BB9\u542B\u5BC6\u7801\u6216\u6587\u4EF6\u8F93\u5165\u6846\uFF0C\u8BF7\u6392\u9664\u8FD9\u4E9B\u63A7\u4EF6\u540E\u91CD\u8BD5" };
+      }
+      if (node2.matches("iframe,object,embed,canvas,video,audio")) {
+        return { error: "\u65E0\u6CD5\u9759\u6001\u590D\u5236\u5D4C\u5165\u5185\u5BB9\u3001\u753B\u5E03\u6216\u5A92\u4F53\uFF0C\u8BF7\u5148\u66FF\u6362\u4E3A\u56FE\u7247" };
+      }
+      if (node2 instanceof HTMLImageElement && (!node2.complete || !node2.naturalWidth || !local(node2.currentSrc))) return missing;
+      if (node2 instanceof HTMLInputElement && node2.type === "image" && !local(node2.src)) return missing;
+      if (node2 instanceof SVGImageElement && !local(node2.href.baseVal)) return missing;
+      if (node2 instanceof SVGUseElement && !node2.href.baseVal.startsWith("#")) return missing;
+      for (const pseudo of [null, "::before", "::after"]) {
+        const style = getComputedStyle(node2, pseudo);
+        if (pseudo && (style.content === "none" || style.content === "normal")) continue;
+        for (const value of [style.backgroundImage, style.maskImage || "", style.content]) {
+          for (const match of value.matchAll(/url\(\s*["']?([^"')\s]+)/gi)) {
+            if (!local(match[1])) return missing;
+          }
+        }
+      }
+    }
+    const svg = toSvg(targets, 1, selector ? void 0 : rect, void 0, true);
+    if (svg) return { rect, svg };
   }
   if (selector) {
     const nodes = [...document.querySelectorAll("*")].filter((node2) => node2.style);
     const visible = nodes.map((node2) => targets.some((target) => target.contains(node2)) ? getComputedStyle(node2).visibility : "hidden");
     nodes.forEach((node2, i2) => node2.style.setProperty("visibility", visible[i2], "important"));
-    for (const root of [document.documentElement, document.body]) {
-      if (!targets.includes(root)) root.style.setProperty("background", "transparent", "important");
+    for (const root2 of [document.documentElement, document.body]) {
+      if (!targets.includes(root2)) root2.style.setProperty("background", "transparent", "important");
     }
   }
   return { rect };
@@ -46602,13 +47386,14 @@ function getDownloadsDir() {
 }
 var MAX_EXPORT_BYTES = 128 * 1024 * 1024;
 function renderInput(params) {
-  return {
-    html: params.html,
-    selector: params.selector,
-    scale: params.scale || 2,
-    width: Math.max(1, Math.min(3840, Math.round(params.width || 1440))),
-    height: Math.max(1, Math.min(12e3, Math.round(params.height || 1024)))
-  };
+  const width = Math.max(1, Math.round(params.width || 1440));
+  const height = Math.max(1, Math.round(params.height || 1024));
+  const scale = params.scale || 2;
+  if (width > 16384 || height > 16384) throw new Error("\u753B\u677F\u5BBD\u9AD8\u4E0D\u80FD\u8D85\u8FC7 16384 \u50CF\u7D20\uFF0C\u8BF7\u8C03\u6574\u5C3A\u5BF8\u540E\u5BFC\u51FA");
+  if (params.format === "png" && !params.selector && width * height * scale ** 2 > 2e8) {
+    throw new Error("\u753B\u677F\u8FC7\u5927\uFF0C\u8BF7\u4F7F\u7528 PNG 1\xD7 \u6216 PDF \u5BFC\u51FA");
+  }
+  return { html: params.html, selector: params.selector, scale, width, height, paper: params.paper, background: params.background };
 }
 function saveExport(data, fileName, format) {
   if (data.byteLength > MAX_EXPORT_BYTES) throw new Error("\u6587\u4EF6\u8D85\u8FC7 128 MB\uFF0C\u8BF7\u5206\u5F00\u5BFC\u51FA\u753B\u677F");
@@ -46654,7 +47439,7 @@ async function exportArtboardToDisk(params) {
     }
     if (params.destination === "clipboard") {
       if (data.length > 32 * 1024 * 1024) throw new Error("\u590D\u5236\u5185\u5BB9\u8FC7\u5927\uFF0C\u8BF7\u4F7F\u7528\u6587\u4EF6\u5BFC\u51FA");
-      const mimeType = { png: "image/png", pdf: "application/pdf", svg: "image/svg+xml", "html-zip": "application/zip", html: "text/html" }[format];
+      const mimeType = { png: "image/png", jpeg: "image/jpeg", pdf: "application/pdf", svg: "image/svg+xml", "html-zip": "application/zip", html: "text/html" }[format];
       return { ok: true, format, data: data.toString("base64"), mimeType, sizeBytes: data.length };
     }
     return { ...saveExport(data, params.fileName, format === "html-zip" ? "zip" : format), format };
@@ -46674,12 +47459,16 @@ async function exportProjectToDisk(project, format, pageId, options = {}) {
     const boards = pages.flatMap((page) => page.artboards.filter((ab) => !ab.hidden && (!chosen || chosen.has(ab.id))));
     if (chosen && chosen.size !== boards.length) throw new Error("\u90E8\u5206\u753B\u677F\u5DF2\u79FB\u52A8\u6216\u5220\u9664\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
     if (!boards.length && format !== "project-zip") throw new Error("\u5F53\u524D\u9875\u9762\u6CA1\u6709\u53EF\u5BFC\u51FA\u7684\u753B\u677F");
+    if (format === "delivery-zip") {
+      if (!chosen?.size) throw new Error("\u8BF7\u5148\u9009\u62E9\u8981\u4EA4\u4ED8\u7684\u753B\u677F");
+      return saveExport(deliveryArchive(boards), options.fileName || project.title + "-delivery", "zip");
+    }
     if (format === "project-zip") {
       return saveExport(projectArchive(project), options.fileName || `${project.title}-project`, "zip");
     }
     renderer = await createChromeRenderer();
     const output = format === "pdf" ? "pdf" : "png";
-    const data = await renderBoardFiles(boards, output, (board) => renderer.render(renderInput({ ...board, format: output, scale: options.scale || 2 }), output), output === "png");
+    const data = await renderBoardFiles(boards, output, (board) => renderer.render(renderInput({ ...board, format: output, paper: options.paper, scale: options.scale || 2 }), output), output === "png");
     return saveExport(data, options.fileName || `${project.title}-all-artboards`, output === "pdf" ? "pdf" : "zip");
   } catch (err2) {
     return { ok: false, format, error: err2 instanceof Error ? err2.message : "\u6279\u91CF\u5BFC\u51FA\u5931\u8D25" };
@@ -46878,7 +47667,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "open_design_canvas",
     title: "Open Design",
-    description: "Open or resume the Open Design side panel when the user requests a canvas. Reuse the returned projectId for work on that canvas. Writes refresh the view automatically.",
+    description: "Open or resume Open Design when the user requests a canvas or a visual draft of a website, app screen, dashboard or prototype (e.g. \u201C\u8BBE\u8BA1\u4E00\u4E2A\u9996\u9875\u201D), even without naming Open Design. Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. For existing canvas edits, check get_canvas_feedback first. If the subject of \u201C\u8BBE\u8BA1\u201D is unclear, ask what to design.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46893,7 +47682,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "create_artboards",
     title: "Create artboards",
-    description: "Display the requested HTML artboards in Open Design, preserving the design and its dimensions. Each call adds a row of up to six boards.",
+    description: "Create a new visual design in Open Design from HTML. Use after open_design_canvas for new screens or requested alternatives. Each call adds up to six boards. For revisions use update_artboard.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46927,7 +47716,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "update_artboard",
     title: "Update artboard",
-    description: "Apply only requested changes to one Open Design artboard. Preserve the rest of the design and manual edits. HTML replacement requires baseVersion from read_artboard.",
+    description: "Revise the existing Open Design artboard in place for visual follow-ups like \u201C\u518D\u6E05\u723D\u4E00\u70B9\u201D or \u201Cmake the title larger\u201D. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46949,7 +47738,12 @@ var TOOL_DEFINITIONS = [
             required: ["key", "value"]
           }
         },
-        summary: { type: "string", description: "One line on what changed." }
+        addressedCommentIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of open comments on this artboard specifically addressed by this update. Marks them ready for human review, never resolved."
+        },
+        summary: { type: "string", description: "One line on what changed, or the actual reason for no change. Posted as a reply to addressedCommentIds." }
       },
       required: ["artboardId", "summary"]
     },
@@ -46973,7 +47767,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "get_canvas_feedback",
     title: "Get canvas feedback",
-    description: "Read the current selection, open comments, manual edit status, tweak values and sticky notes for an Open Design canvas.",
+    description: "For visual edits in a design conversation, including \u201C\u628A\u6309\u94AE\u6539\u6210\u84DD\u8272\u201D or \u201C\u91CD\u65B0\u8BBE\u8BA1\u4E00\u4E0B\u201D, check the current artboards, selection, comments, manual edits, tweaks and notes here. If chatLinked, omit projectId to follow the current chat. Otherwise reuse the returned ID. A user-specified target takes precedence. Clarify ambiguous targets before editing.",
     inputSchema: { type: "object", properties: { projectId: { type: "string" } } },
     annotations: READ_ONLY
   },
@@ -46985,6 +47779,16 @@ var TOOL_DEFINITIONS = [
     annotations: READ_ONLY
   },
   // --- App-only tools: called by the canvas UI, hidden from the model ---
+  {
+    name: "app_project_history",
+    description: "App-only: local checkpoints, review, project duplication and handoff.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" }, command: { type: "object" } },
+      required: ["projectId", "command"]
+    },
+    _meta: APP_ONLY
+  },
   {
     name: "app_check_update",
     description: "App-only: check the Open Design download site for a newer stable version.",
@@ -47006,6 +47810,18 @@ var TOOL_DEFINITIONS = [
     _meta: APP_ONLY
   },
   {
+    name: "app_link_project",
+    description: "App-only: link this chat to a saved project after the person chooses it in the project menu.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" }, expectedProjectId: { type: ["string", "null"] } },
+      required: ["projectId", "expectedProjectId"],
+      additionalProperties: false
+    },
+    annotations: WRITES,
+    _meta: APP_ONLY
+  },
+  {
     name: "app_save_board",
     description: "App-only: persist the person's canvas edits.",
     inputSchema: { type: "object", properties: { project: { type: "object" } }, required: ["project"] },
@@ -47013,8 +47829,8 @@ var TOOL_DEFINITIONS = [
   },
   {
     name: "app_create_project",
-    description: "App-only: create a new canvas with one starter artboard.",
-    inputSchema: { type: "object", properties: { title: { type: "string" } } },
+    description: "App-only: create a blank canvas or an editable example.",
+    inputSchema: { type: "object", properties: { title: { type: "string" }, starter: { type: "boolean" }, language: { type: "string" } } },
     _meta: APP_ONLY
   },
   {
@@ -47032,11 +47848,13 @@ var TOOL_DEFINITIONS = [
     inputSchema: {
       type: "object",
       properties: {
-        format: { type: "string", enum: ["html", "html-zip", "png", "pdf", "svg"] },
+        format: { type: "string", enum: ["html", "html-zip", "png", "jpeg", "pdf", "svg"] },
         fileName: { type: "string" },
         html: { type: "string" },
         svgContent: { type: "string" },
-        scale: { type: "number", enum: [1, 2] },
+        scale: { type: "number", enum: [0.5, 1, 2, 4] },
+        paper: { type: "string", enum: ["a4", "letter", "artboard"] },
+        background: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
         selector: { type: "string" },
         destination: { type: "string", enum: ["file", "clipboard"] },
         width: { type: "number" },
@@ -47048,13 +47866,15 @@ var TOOL_DEFINITIONS = [
   },
   {
     name: "app_export_project",
-    description: "App-only: export current-page artboards as a PDF or PNG ZIP, or all project source files as a ZIP.",
+    description: "App-only: export the current page as PDF or PNG ZIP, selected HTML files as a delivery ZIP, or a complete project backup.",
     inputSchema: {
       type: "object",
       properties: {
         projectId: { type: "string" },
         pageId: { type: "string" },
-        format: { type: "string", enum: ["pdf", "png-zip", "project-zip"] },
+        format: { type: "string", enum: ["pdf", "png-zip", "delivery-zip", "project-zip"] },
+        paper: { type: "string", enum: ["a4", "letter", "artboard"] },
+        revision: { type: "integer" },
         artboardIds: { type: "array", items: { type: "string" } },
         scale: { type: "number", enum: [1, 2] },
         fileName: { type: "string" }
@@ -47099,7 +47919,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "app_copy_clipboard",
     description: "App-only: copy text and its optional HTML or SVG representations to the system clipboard.",
-    inputSchema: { type: "object", properties: { text: { type: "string" }, html: { type: "string" }, svg: { type: "string" } }, required: ["text"] },
+    inputSchema: { type: "object", properties: { text: { type: "string" }, html: { type: "string" }, svg: { type: "string" }, svgFromText: { type: "boolean" } }, required: ["text"] },
     _meta: APP_ONLY
   }
 ];
@@ -47204,13 +48024,23 @@ function findArtboard(project, query) {
   }
   return hits[0];
 }
-function replaceArtboard(project, abId, next) {
+function replaceArtboard(project, abId, next, addressed, summary, changed) {
+  const reply = {
+    id: randomUUID3(),
+    text: summary,
+    by: "assistant",
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    artboardId: abId,
+    changed,
+    ...changed && project.revision ? { before: project.revision, after: project.revision + 1 } : {}
+  };
   const pages = getProjectPages(project).map((pg) => ({
     ...pg,
-    artboards: pg.artboards.map((a) => a.id === abId ? next : a)
+    artboards: pg.artboards.map((a) => a.id === abId ? next : a),
+    comments: pg.comments.map((c) => c.artboardId === abId && addressed.has(c.id) && !c.resolved ? { ...c, delivery: "review", replies: [...c.replies ?? [], reply] } : c)
   }));
   const active = pages.find((p) => p.id === project.activePageId) || pages[0];
-  return syncProjectPages({ ...project, pages, artboards: active.artboards });
+  return syncProjectPages({ ...project, pages, artboards: active.artboards, comments: active.comments });
 }
 function contentBottom(project) {
   const bottoms = [
@@ -47248,8 +48078,19 @@ function resolveProject(ctx, explicit) {
   const id = explicit || ctx.state.boundProject(ctx.conversation);
   return id ? ctx.store.readBoard(id) : null;
 }
+function chatProjectId(ctx) {
+  return ctx.client === "host" && ctx.conversation ? ctx.state.boundProject(ctx.conversation) : void 0;
+}
+function revisionHint(ctx, projectId) {
+  const args = chatProjectId(ctx) === projectId ? "{}" : JSON.stringify({ projectId });
+  return `For visual follow-ups, check get_canvas_feedback(${args}), then read_artboard and update_artboard on the intended board. Respect explicit user targets.`;
+}
+var missingEditTarget = "No canvas is linked here. For an existing design, use its projectId or ask which project to reopen.";
 function canvasStatusLine(ctx, projectId) {
-  return ctx.state.viewSeenWithin(projectId, 6e3) ? "The open canvas refreshes on its own." : `No canvas is open yet: call open_design_canvas({ projectId: "${projectId}" }) to show it.`;
+  if (ctx.state.viewSeenWithin(projectId, 6e3)) return "The open canvas refreshes on its own.";
+  if (ctx.conversation && chatProjectId(ctx) !== projectId) return "This write did not switch the current chat\u2019s project.";
+  const args = ctx.conversation ? "{}" : JSON.stringify({ projectId });
+  return `To show the canvas, call open_design_canvas(${args}).`;
 }
 function buildNotes(raw, stamp, x0, y) {
   return raw.map((n, idx) => ({
@@ -47282,10 +48123,13 @@ async function handleToolCall(name, rawArgs, ctx) {
       const opened = ctx.onOpenCanvas ? await ctx.onOpenCanvas(proj.id, args.openInBrowser === true) : {};
       const lines = [
         `Open Design "${proj.canvasTitle}" (id ${proj.id}): ${proj.artboards.length} artboards, ${proj.stickyNotes.length} sticky notes.`,
-        opened.note
+        opened.note,
+        ctx.conversation ? "This chat follows the linked project. Omit projectId unless the user specifies a project." : "Use the returned projectId for this canvas in subsequent calls.",
+        proj.artboards.length ? revisionHint(ctx, proj.id) : "For a requested new design, add it here with create_artboards."
       ].filter(Boolean);
       const result = ok(lines.join("\n"), {
         projectId: proj.id,
+        chatLinked: Boolean(ctx.conversation),
         focusArtboardId,
         openedAt: activity.at,
         canvasTitle: proj.canvasTitle,
@@ -47318,6 +48162,7 @@ async function handleToolCall(name, rawArgs, ctx) {
       if (!proj) {
         proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || "Untitled canvas");
       }
+      if (proj.aiGuard?.artboardIds) return fail("Not created. AI edits are limited to the selected artboards.");
       const stamp = Date.now();
       const bottom = contentBottom(proj);
       const sectionTitle = str(args.sectionTitle);
@@ -47361,6 +48206,7 @@ async function handleToolCall(name, rawArgs, ctx) {
       const headings = sectionTitle ? [{ id: `h-${stamp}`, text: sectionTitle, x: LEFT, y: rowY - SECTION_SPACE + 30, size: "lg", bold: true }] : [];
       const rowBottom = rowY + Math.max(...created.map((a) => a.height));
       const notes = buildNotes(rawNotes, stamp, LEFT, rowBottom + 80);
+      checkpoint(ctx.store, proj, "assistant");
       const saved = ctx.store.saveBoard(
         {
           ...proj,
@@ -47387,14 +48233,15 @@ async function handleToolCall(name, rawArgs, ctx) {
           `Added ${created.length} artboard(s)${notes.length ? ` and ${notes.length} sticky note(s)` : ""} to canvas "${saved.id}":`,
           ...createdOut.map((a) => `- ${a.title} (id ${a.id}, ${a.width}\xD7${a.height} ${a.kind}, htmlVersion ${a.htmlVersion})`),
           ...warnings.length ? ["", "Will not render as intended:", ...warnings.map((w) => `- ${w}`)] : [],
-          canvasStatusLine(ctx, saved.id)
+          canvasStatusLine(ctx, saved.id),
+          revisionHint(ctx, saved.id)
         ].join("\n"),
-        { projectId: saved.id, focusArtboardId: created[0].id, created: createdOut, warnings }
+        { projectId: saved.id, chatLinked: Boolean(ctx.conversation), focusArtboardId: created[0].id, created: createdOut, warnings }
       );
     }
     case "read_artboard": {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : "No canvas yet: create_artboards starts one.");
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const hit = findArtboard(proj, str(args.artboardId) || "");
       if ("error" in hit) return fail(hit.error);
       const { page, ab } = hit;
@@ -47409,6 +48256,7 @@ async function handleToolCall(name, rawArgs, ctx) {
         height: ab.height,
         htmlVersion: ab.htmlVersion ?? 1,
         editedByPerson: editedByPerson(ab),
+        aiGuard: proj.aiGuard,
         tweakControls: ab.tweakControls || [],
         tweaks: ab.tweaks
       };
@@ -47422,7 +48270,7 @@ ${ab.html}`,
     }
     case "update_artboard": {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : "No canvas yet: create_artboards starts one.");
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const hit = findArtboard(proj, str(args.artboardId) || "");
       if ("error" in hit) return fail(hit.error);
       const { page, ab } = hit;
@@ -47437,8 +48285,8 @@ ${ab.html}`,
       if (parsed.errors.length) return fail(`Not saved. Fix:
 - ${parsed.errors.join("\n- ")}`);
       const needsBlock = html !== void 0 && !EDITMODE_REGEX.test(html);
-      const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) && // Versions through 1.3.13 marked the English starter as zh-CN.
-      ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml("Main");
+      const replacingSample = needsBlock && isDeepStrictEqual2(ab.tweakControls, STARTER_TWEAK_CONTROLS) && // Versions through 1.3.13 marked the English starter as zh-CN.
+      (ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml("Main") || ab.originalHtml === buildStarterArtboardHtml("\u793A\u4F8B", {}, true));
       const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
       const values = replacingSample || parsed.controls ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
       const valueErrors = [];
@@ -47471,9 +48319,25 @@ ${ab.html}`,
         lineCount: nextHtml.split("\n").length
       };
       const agentWrote = html !== void 0 || !editedByPerson(ab);
-      const saved = ctx.store.saveBoard(replaceArtboard(proj, ab.id, next), {
+      const addressed = /* @__PURE__ */ new Set();
+      if (args.addressedCommentIds !== void 0) {
+        if (!Array.isArray(args.addressedCommentIds)) return fail("addressedCommentIds must be an array.");
+        const open2 = new Set(page.comments.filter((c) => c.artboardId === ab.id && !c.resolved).map((c) => c.id));
+        for (const id of args.addressedCommentIds) {
+          if (!open2.has(id)) return fail("Not saved. Use only open comment IDs for this artboard from get_canvas_feedback.");
+          addressed.add(id);
+        }
+      }
+      const changed = next.html !== ab.html || next.title !== ab.title || next.width !== ab.width || next.height !== ab.height || next.kind !== ab.kind || !isDeepStrictEqual2(next.tweaks, ab.tweaks) || !isDeepStrictEqual2(next.tweakControls, ab.tweakControls ?? []);
+      const summary = str(args.summary);
+      if (addressed.size && !summary) return fail("Supply a summary explaining the change or why it could not be made.");
+      const blocked = blockedEdit(proj.aiGuard, ab, next);
+      if (blocked && changed) return fail("Not saved: " + blocked + ". Read the current artboard and preserve the protected edits.");
+      if (changed) checkpoint(ctx.store, proj, "assistant");
+      const saved = ctx.store.saveBoard(replaceArtboard(proj, ab.id, next, addressed, summary || "", changed), {
         agentWrittenIds: agentWrote ? /* @__PURE__ */ new Set([ab.id]) : void 0
       });
+      if (changed) checkpoint(ctx.store, saved, "result");
       ctx.state.recordActivity(saved.id, ab.id);
       const savedAb = getProjectPages(saved).flatMap((p) => p.artboards).find((a) => a.id === ab.id);
       const warnings = html ? externalResourceWarnings(nextHtml) : [];
@@ -47481,7 +48345,8 @@ ${ab.html}`,
         [
           `Updated "${next.title}" (id ${ab.id}, page ${page.name}): ${str(args.summary) || "updated"}. htmlVersion is now ${savedAb?.htmlVersion ?? current}.`,
           ...warnings.length ? ["Will not render as intended:", ...warnings.map((w) => `- ${w}`)] : [],
-          canvasStatusLine(ctx, saved.id)
+          canvasStatusLine(ctx, saved.id),
+          revisionHint(ctx, saved.id)
         ].join("\n"),
         { projectId: saved.id, focusArtboardId: ab.id, htmlVersion: savedAb?.htmlVersion ?? current, warnings }
       );
@@ -47496,6 +48361,8 @@ ${ab.html}`,
       const near = str(args.nearArtboardId) ? proj.artboards.find((a) => a.id === args.nearArtboardId || a.fileName === args.nearArtboardId) : void 0;
       const stamp = Date.now();
       const notes = near ? buildNotes(rawNotes, stamp, near.x, near.y + near.height + 60) : buildNotes(rawNotes, stamp, LEFT, (contentBottom(proj) ?? 0) + 80);
+      if (proj.aiGuard?.artboardIds) return fail("Not created. AI edits are limited to the selected artboards.");
+      checkpoint(ctx.store, proj, "assistant");
       const saved = ctx.store.saveBoard({ ...proj, stickyNotes: [...proj.stickyNotes, ...notes] });
       ctx.state.recordActivity(saved.id, near?.id);
       return ok(`Added ${notes.length} sticky note(s) to canvas "${saved.id}". ${canvasStatusLine(ctx, saved.id)}`, {
@@ -47505,7 +48372,7 @@ ${ab.html}`,
     }
     case "get_canvas_feedback": {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : "No canvas yet: create_artboards starts one.");
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const pages = getProjectPages(proj);
       const all = pages.flatMap((pg) => pg.artboards.map((ab) => ({ pg, ab })));
       const titleOf = (id) => all.find((x2) => x2.ab.id === id)?.ab.title;
@@ -47515,6 +48382,7 @@ ${ab.html}`,
         projectId: proj.id,
         title: proj.title,
         revision: proj.revision ?? 0,
+        aiGuard: proj.aiGuard,
         personIsViewing: viewFresh ? {
           page: view.pageName || view.pageId,
           mode: view.mode,
@@ -47538,9 +48406,13 @@ ${ab.html}`,
           (pg) => pg.comments.filter((c) => !c.resolved).map((c) => ({
             id: c.id,
             number: c.number,
+            status: c.delivery ?? "open",
+            replies: c.replies,
+            targetChanged: c.detached || (c.artboardId || c.layerId) && !commentTarget(pg, c) || void 0,
             text: c.text,
             page: pg.name,
             artboardId: c.artboardId,
+            layerId: c.layerId,
             artboardTitle: titleOf(c.artboardId),
             element: c.selector ? { selector: c.selector, tag: c.tagName, text: c.elementText?.slice(0, 80) } : void 0
           }))
@@ -47585,38 +48457,61 @@ ${ab.html}`,
       if (explicitId && !proj) return fail(`Canvas "${explicitId}" not found.`);
       return ok(proj ? `Loaded ${proj.id}` : "No canvases yet", {
         project: proj,
+        installSource: updatesManagedByCodex ? "marketplace" : /(?:^|[\\/])launcher\.mjs$/.test(process.argv[1] || "") ? "zip" : "local",
+        chatProjectId: chatProjectId(ctx),
         projects: ctx.store.listSummaries(),
         boardsDir: proj ? ctx.store.boardDir(proj.id) : ctx.store.boardsDir,
         activity: proj ? ctx.state.readActivity(proj.id) : null
       });
     }
+    case "app_link_project": {
+      if (ctx.client !== "host" || !ctx.conversation) return fail("This host did not identify a chat.");
+      if (!explicitId || ctx.store.readBoard(explicitId)?.id !== explicitId) return fail("Canvas not found.");
+      const current = chatProjectId(ctx);
+      if (current !== args.expectedProjectId) {
+        return ok("The linked project changed.", { linked: false, chatProjectId: current });
+      }
+      ctx.state.bindProject(ctx.conversation, explicitId);
+      return ok("Linked this chat to the canvas", { linked: true, chatProjectId: explicitId });
+    }
+    case "app_project_history": {
+      const current = explicitId && ctx.store.readBoard(explicitId);
+      if (!current || current.id !== explicitId) return fail("Canvas not found.");
+      try {
+        return ok("Local project history", projectHistory(ctx.store, current, args.command));
+      } catch {
+        return fail("Could not complete this local version action. Reload the current project and try again.");
+      }
+    }
     case "app_save_board": {
       const proj = args.project;
       if (!proj?.id || !Array.isArray(proj.artboards)) return fail("Invalid project payload: id and artboards[] required.");
       const serverRev = ctx.store.readRevision(proj.id);
-      if (typeof proj.revision === "number" && serverRev > 0 && proj.revision < serverRev) {
-        return ok(`Skipped stale save for ${proj.id} (client rev ${proj.revision} < ${serverRev})`, {
+      if (serverRev > 0 && proj.revision !== serverRev) {
+        return ok(`Skipped stale save for ${proj.id} (client rev ${proj.revision} differs from ${serverRev})`, {
           ok: false,
           stale: true,
           projectId: proj.id,
           revision: serverRev
         });
       }
-      const saved = ctx.store.saveBoard(proj);
+      const saved = ctx.store.saveBoard(proj, { beforeContentEdit: (previous) => checkpoint(ctx.store, previous, "edit") });
       const versions = Object.fromEntries(getProjectPages(saved).flatMap((p) => p.artboards).map((a) => [a.id, a.htmlVersion]));
       return ok(`Saved ${saved.id} (rev ${saved.revision})`, { ok: true, projectId: saved.id, revision: saved.revision, htmlVersions: versions });
     }
     case "app_create_project": {
       const stamp = Date.now();
       const title = str(args.title) || "Untitled canvas";
-      const html = buildStarterArtboardHtml("Main");
+      const chinese = args.language === "zh-CN";
+      const sampleTitle = chinese ? "\u793A\u4F8B" : "Main";
+      const html = buildStarterArtboardHtml(sampleTitle, {}, chinese);
       const values = resolveTweakValues(STARTER_TWEAK_CONTROLS, {});
       const proj = {
-        ...newProject(`design-${randomUUID2()}`, title),
-        artboards: [
+        ...newProject(`design-${randomUUID3()}`, title),
+        artboards: args.starter === false ? [] : [
           {
             id: `ab-${stamp}`,
-            title: "Main",
+            title: sampleTitle,
             fileName: "main.html",
             sectionId: "",
             kind: "page",
@@ -47637,6 +48532,7 @@ ${ab.html}`,
       if (ctx.conversation) ctx.state.bindProject(ctx.conversation, saved.id);
       return ok(`Created canvas ${saved.id}`, {
         project: saved,
+        chatProjectId: chatProjectId(ctx),
         projects: ctx.store.listSummaries(),
         boardsDir: ctx.store.boardDir(saved.id)
       });
@@ -47659,13 +48555,14 @@ ${ab.html}`,
         });
       }
       return ok("ok", {
+        chatProjectId: chatProjectId(ctx),
         revision: projectId ? ctx.store.readRevision(projectId) : 0,
         activity: projectId ? ctx.state.readActivity(projectId) : null
       });
     }
     case "app_export_artboard": {
       const fmt = String(args.format || "html").toLowerCase();
-      if (!["html", "html-zip", "png", "pdf", "svg"].includes(fmt)) return fail(`Unsupported export format: ${fmt}`);
+      if (!["html", "html-zip", "png", "jpeg", "pdf", "svg"].includes(fmt)) return fail(`Unsupported export format: ${fmt}`);
       const result = await exportArtboardToDisk({
         format: fmt,
         fileName: String(args.fileName || "artboard.html"),
@@ -47673,7 +48570,9 @@ ${ab.html}`,
         svgContent: str(args.svgContent),
         width: num(args.width),
         height: num(args.height),
-        scale: args.scale === 1 ? 1 : 2,
+        scale: args.scale === 1 || args.scale === 4 || args.scale === 0.5 ? args.scale : 2,
+        paper: args.paper === "letter" || args.paper === "artboard" ? args.paper : "a4",
+        background: /^#[\da-f]{6}$/i.test(str(args.background) || "") ? str(args.background) : void 0,
         selector: str(args.selector),
         destination: args.destination === "clipboard" ? "clipboard" : "file"
       });
@@ -47685,11 +48584,13 @@ ${ab.html}`,
     }
     case "app_export_project": {
       const format = str(args.format);
-      if (!format || !["pdf", "png-zip", "project-zip"].includes(format)) return fail("Unsupported batch export format");
+      if (!format || !["pdf", "png-zip", "delivery-zip", "project-zip"].includes(format)) return fail("Unsupported batch export format");
       const project = ctx.store.readBoard(String(args.projectId));
       if (!project) return fail("Canvas not found");
+      if (args.revision !== void 0 && args.revision !== project.revision) return fail("\u5BFC\u51FA\u524D\u753B\u5E03\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u753B\u677F");
       if (args.artboardIds !== void 0 && (!Array.isArray(args.artboardIds) || args.artboardIds.some((id) => typeof id !== "string"))) return fail("Invalid artboard selection");
       const result = await exportProjectToDisk(project, format, str(args.pageId), {
+        paper: args.paper === "letter" || args.paper === "artboard" ? args.paper : "a4",
         artboardIds: args.artboardIds,
         scale: args.scale === 1 ? 1 : 2,
         fileName: str(args.fileName)
@@ -47728,7 +48629,9 @@ ${ab.html}`,
       return { isError: !done, content: [{ type: "text", text: done ? "Copied PNG" : "Image clipboard unavailable" }], structuredContent: { ok: done } };
     }
     case "app_copy_clipboard": {
-      const done = await writeSystemClipboard(String(args.text ?? ""), typeof args.html === "string" ? args.html : void 0, typeof args.svg === "string" ? args.svg : void 0);
+      const text = String(args.text ?? "");
+      const svg = args.svgFromText === true ? text : typeof args.svg === "string" ? args.svg : void 0;
+      const done = await writeSystemClipboard(text, typeof args.html === "string" ? args.html : void 0, svg);
       return { isError: !done, content: [{ type: "text", text: done ? "Copied" : "Clipboard unavailable" }], structuredContent: { ok: done } };
     }
     default:
@@ -47748,6 +48651,7 @@ var BROWSER_TOOLS = /* @__PURE__ */ new Set([
   "app_install_update",
   "app_get_board",
   "app_save_board",
+  "app_project_history",
   "app_create_project",
   "app_poll",
   "app_export_artboard",
