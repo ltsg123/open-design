@@ -1833,7 +1833,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
       ? value ? t("On") : t("Off")
       : String(value);
   return (
-    <div className="group/tweak">
+    <div>
       {control.linkedBoardIds && <p className="mb-1 text-[10.5px] text-[#706E68]">{t('Edits affect linked artboards. Reset affects this one only.')}</p>}
       <div className="flex justify-between items-center mb-1.5 gap-2">
         <div className="flex min-h-5 min-w-0 items-center gap-1">
@@ -1844,7 +1844,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
               title={t("Reset {0}", control.label)}
               aria-label={t("Reset {0}", control.label)}
               onClick={() => onChange(control.default, true)}
-              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-[#73716A] opacity-0 pointer-events-none group-hover/tweak:opacity-100 group-hover/tweak:pointer-events-auto group-focus-within/tweak:opacity-100 group-focus-within/tweak:pointer-events-auto hover:bg-[#F3F3F1] hover:text-[#141413] active:bg-[#E8E8E6] cursor-pointer"
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-[#73716A] hover:bg-[#F3F3F1] hover:text-[#141413] active:bg-[#E8E8E6] cursor-pointer"
             >
               <RotateCcw size={12} />
             </button>

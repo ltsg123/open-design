@@ -168,8 +168,14 @@ export async function testStyleControls(context) {
   await enter(field('Reading size value'), '25');
   await saved(project.read, p => p.artboards.slice(0,2).every(a => a.tweaks[token] === 25 && a.html.includes('--' + token + ': 25px')));
   const reset = async () => {
-    await ui.mouse('mouseMoved', await ui.point(field('Reading size value')));
-    await click(field('Reset Reading size'));
+    const control = field('Reset Reading size');
+    await waitFor(`!!${control}`);
+    // A modified value must be resettable without hovering the input first.
+    assert.deepEqual(await evaluate(`(() => {
+      const style = getComputedStyle(${control});
+      return [style.opacity, style.pointerEvents];
+    })()`), ['1', 'auto']);
+    await click(control);
   };
   await reset();
   await saved(project.read, p => p.artboards[0].tweaks[token] === 19 && p.artboards[1].tweaks[token] === 25);

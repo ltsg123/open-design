@@ -38,7 +38,7 @@ node install-codex.mjs
 
 **界面语言**　从 1.4.0 开始，画布默认跟随宿主或浏览器语言。点击左上角的项目名，在「界面语言」选择简体中文、English 或跟随系统。切换时保留画稿、批注和撤销记录。
 
-[打开设计示例](examples/README.md) · [查看更新说明](docs/releases/v1.5.0.md)
+[打开设计示例](examples/README.md) · [查看更新说明](docs/releases/v1.5.1.md)
 
 [![Daymark 旅行网站、Petal 音乐播放器和 FLUX 音乐节海报与入场证](docs/examples.png)](examples/README.md)
 
