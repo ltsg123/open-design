@@ -150,7 +150,7 @@ export const TOOL_DEFINITIONS = [
     title: 'Open Design',
     description:
       'Open or resume Open Design when the user requests a canvas or a visual draft of a website, app screen, dashboard or prototype (e.g. “设计一个首页”), even without naming Open Design. ' +
-      'Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. For existing canvas edits, check get_canvas_feedback first. If the subject of “设计” is unclear, ask what to design.',
+      'Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. Open once for the initial draft or when explicitly asked to reopen. For existing designs start with get_canvas_feedback. Never reopen to edit, refresh or verify a change. If the subject of “设计” is unclear, ask what to design.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -166,7 +166,7 @@ export const TOOL_DEFINITIONS = [
     name: 'create_artboards',
     title: 'Create artboards',
     description:
-      'Create a new visual design in Open Design from HTML. Use after open_design_canvas for new screens or requested alternatives. Each call adds up to six boards. For revisions use update_artboard.',
+      'Create a new visual design in Open Design from HTML. Add new screens or requested alternatives to the linked canvas without reopening it. Each call adds up to six boards. For revisions use update_artboard.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -202,7 +202,7 @@ export const TOOL_DEFINITIONS = [
     name: 'update_artboard',
     title: 'Update artboard',
     description:
-      'Revise the existing Open Design artboard in place for visual follow-ups like “再清爽一点” or “make the title larger”. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.',
+      'Revise the existing Open Design artboard in place for visual follow-ups like “再清爽一点” or “make the title larger”. The canvas syncs automatically. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -588,11 +588,10 @@ function revisionHint(ctx: ToolContext, projectId: string): string {
 const missingEditTarget = 'No canvas is linked here. For an existing design, use its projectId or ask which project to reopen.';
 
 function canvasStatusLine(ctx: ToolContext, projectId: string): string {
-  if (ctx.state.viewSeenWithin(projectId, 6000)) return 'The open canvas refreshes on its own.';
+  // Background panels stop polling. A missing heartbeat is never a reason to open a view.
   // An explicit edit can target another project without relinking the chat.
   if (ctx.conversation && chatProjectId(ctx) !== projectId) return 'This write did not switch the current chat’s project.';
-  const args = ctx.conversation ? '{}' : JSON.stringify({ projectId });
-  return `To show the canvas, call open_design_canvas(${args}).`;
+  return 'Saved in place. The canvas syncs when visible. Do not open another tab to display or verify this change.';
 }
 
 function buildNotes(raw: Record<string, unknown>[], stamp: number, x0: number, y: number): StickyNoteItem[] {
@@ -650,7 +649,9 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
         artboardCount: proj.artboards.length,
         ...(opened.browserUrl ? { browserUrl: opened.browserUrl } : {}),
       });
-      if (opened.viewMeta) result._meta = opened.viewMeta;
+      // Codex matches this result metadata within a conversation before mounting the app.
+      // Keep the identity stable across edits, repeated opens and MCP process restarts.
+      result._meta = { ...opened.viewMeta, 'openai/widgetSessionId': ctx.state.widgetSessionId(ctx.conversation, proj.id) };
       return result;
     }
 
@@ -912,6 +913,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const viewFresh = view && view.projectId === proj.id && Date.now() - Date.parse(view.at) < 10 * 60_000;
       const payload = {
         projectId: proj.id,
+        chatLinked: chatProjectId(ctx) === proj.id,
         title: proj.title,
         revision: proj.revision ?? 0,
         aiGuard: proj.aiGuard,
@@ -926,7 +928,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
               visibleArtboards: (view.visibleArtboardIds || []).slice(0, 12).map((id) => ({ id, title: titleOf(id) })),
               handEditsThisSession: view.edits,
             }
-          : 'no canvas open right now',
+          : 'No recent selection information. The canvas may be in the background.',
         artboards: all.map(({ pg, ab }) => ({
           id: ab.id,
           title: ab.title,

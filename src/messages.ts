@@ -124,7 +124,7 @@ export const zhCN = {
   "All comments": "全部评论",
   "Selection changed. Regenerate the handoff before copying.": "选中的画板已变化，请重新生成摘要再复制。",
   "1 changed artboard": "1 个画板有变化",
-  "Please review these Open Design comments in the current chat. Only change the requested targets.": "请在当前对话处理以下 Open Design 批注，仅修改指定的对象。",
+  "Please review these Open Design comments in the current chat. Update only the requested targets in place without opening another tab.": "请在当前对话处理以下 Open Design 批注，在原画布上仅修改指定对象，无需新开标签页。",
   "Implementation handoff": "实现交接摘要",
   "Missing": "缺失",
   "Confirmed decisions": "已确认决策",

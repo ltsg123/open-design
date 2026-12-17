@@ -6,6 +6,16 @@ export async function testDesignIntent(byName, tool) {
   const open = byName.get('open_design_canvas').description;
   assert.match(open, /visual draft.*设计一个首页/);
   assert.match(open, /Skip .*architecture.*database.*API.*code.*advice/);
+  assert.match(open, /Never reopen to edit/);
+  for (const tool of ['create_artboards', 'update_artboard', 'add_sticky_notes', 'get_canvas_feedback', 'read_artboard']) {
+    assert.equal(byName.get(tool)._meta?.ui?.resourceUri, undefined, tool + ' must not create a view');
+  }
+  function inPlace(result) {
+    assert.doesNotMatch(result.content[0].text, /open_design_canvas/);
+    assert.equal(result.structuredContent.openedAt, undefined);
+    assert.equal(result.structuredContent.browserUrl, undefined);
+    assert.equal(result._meta, undefined);
+  }
   assert.match(byName.get('get_canvas_feedback').description, /把按钮改成蓝色.*chatLinked/);
   assert.match(byName.get('update_artboard').description, /再清爽一点.*baseVersion/);
 
@@ -22,7 +32,11 @@ export async function testDesignIntent(byName, tool) {
   const first = await send('create_artboards', { artboards: [{ title: 'Home', html: '<h1>Original</h1>' }] });
   assert.equal(first.structuredContent.chatLinked, true);
   assert.equal(first.structuredContent.projectId, opened.structuredContent.projectId);
-  assert.match(first.content[0].text, /open_design_canvas\(\{\}\)/);
+  inPlace(first);
+  const initial = await data('get_canvas_feedback');
+  assert.equal(initial.chatLinked, true);
+  assert.doesNotMatch(initial.personIsViewing, /no canvas open/i);
+  inPlace(await send('add_sticky_notes', { notes: [{ title: 'Consider a shorter title' }] }));
   assert.match(first.content[0].text, /get_canvas_feedback\(\{\}\).*read_artboard.*update_artboard/);
 
   // The project menu now links this chat to a second design. Follow its
@@ -47,6 +61,7 @@ export async function testDesignIntent(byName, tool) {
     artboardId, baseVersion: before.htmlVersion, html: before.html.replace('background:red', 'background:blue'),
     summary: '把按钮改成蓝色',
   });
+  inPlace(updated);
   assert.equal(updated.structuredContent.projectId, projectId);
   assert.match(updated.content[0].text, /get_canvas_feedback\(\{\}\)/);
   const saved = await data('app_get_board', { projectId });
@@ -57,7 +72,7 @@ export async function testDesignIntent(byName, tool) {
   const original = await data('read_artboard', target);
   assert.equal(original.html, '<h1>Original</h1>');
   const explicit = await send('update_artboard', { ...target, title: 'Earlier draft', summary: 'Rename the first draft' });
-  assert.doesNotMatch(explicit.content[0].text, /open_design_canvas/);
+  inPlace(explicit);
   assert.ok(explicit.content[0].text.includes('get_canvas_feedback(' + JSON.stringify({ projectId: target.projectId }) + ')'));
   assert.equal((await data('get_canvas_feedback')).projectId, projectId);
 

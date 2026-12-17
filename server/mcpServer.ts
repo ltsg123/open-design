@@ -66,6 +66,8 @@ function clientShowsAppViews(): boolean {
   return Boolean(ui?.mimeTypes?.includes(RESOURCE_MIME_TYPE));
 }
 
+const pendingBrowserOpens = new Set<string>();
+
 /** In a client without MCP App views, the browser tab is the canvas: open it unless one is already open. */
 async function onOpenCanvas(projectId: string, browserRequested: boolean) {
   const showsApp = clientShowsAppViews();
@@ -85,12 +87,16 @@ async function onOpenCanvas(projectId: string, browserRequested: boolean) {
   if (showsApp) {
     return { viewMeta: { browserUrl, preferSidePanel: codexPanel } };
   }
-  const openedAt = Date.now();
-  // Give a host that renders views without advertising it a moment to report in before opening a tab
-  setTimeout(() => {
-    const viewAppeared = state.viewSeenWithin(projectId, Date.now() - openedAt + 500, 'host');
-    if (!viewAppeared && !state.viewSeenWithin(projectId, 5000, 'browser')) openInBrowser(browserUrl);
-  }, 2500);
+  // Repeated calls can arrive before the first window has a chance to poll.
+  if (!pendingBrowserOpens.has(projectId)) {
+    pendingBrowserOpens.add(projectId);
+    const openedAt = Date.now();
+    setTimeout(() => {
+      pendingBrowserOpens.delete(projectId);
+      const viewAppeared = state.viewSeenWithin(projectId, Date.now() - openedAt + 500, 'host');
+      if (!viewAppeared && !state.viewSeenWithin(projectId, 5000, 'browser')) openInBrowser(browserUrl);
+    }, 2500);
+  }
   return {
     browserUrl,
     note: 'Open Design opens in the local browser.',

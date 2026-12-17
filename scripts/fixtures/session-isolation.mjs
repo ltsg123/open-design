@@ -31,7 +31,15 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     const open = async (client, meta) => data(client('open_design_canvas', {}, meta));
     const [left, right] = await Promise.all([first, second].map(client => open(client, { threadId: 'simultaneous' })));
     assert.equal(left.projectId, right.projectId);
-    const { projectId: aId } = await open(first, a);
+    const session = result => {
+      const id = result._meta?.['openai/widgetSessionId'];
+      assert.ok(typeof id === 'string' && id.length, 'Every open needs a Codex widget session');
+      assert.equal(result.structuredContent['openai/widgetSessionId'], undefined);
+      return id;
+    };
+    const firstOpen = await first('open_design_canvas', {}, a);
+    const editor = session(firstOpen);
+    const { projectId: aId } = await data(firstOpen);
     const create = { artboards: [{ title: 'First chat', fileName: 'first.html', html: '<main>First chat</main>' }] };
     await data(first('create_artboards', create, a));
     const other = await open(second, b);
@@ -41,6 +49,7 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     assert.equal((await open(first, b)).projectId, other.projectId);
     assert.equal((await open(second, a)).artboardCount, 1);
     assert.equal((await open(second, { threadId: 'A' })).projectId, aId);
+    assert.equal(session(await second('open_design_canvas', { projectId: aId }, { threadId: 'A' })), editor);
     await data(first('app_poll', { projectId: aId, view: { pageName: 'First selection' } }));
     await data(second('app_poll', { projectId: other.projectId, view: { pageName: 'Second selection' } }));
     assert.equal((await data(second('get_canvas_feedback', {}, a))).personIsViewing.page, 'First selection');
@@ -61,6 +70,7 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     assert.ok((await first('app_link_project', { ...link, projectId: 'missing' }, a)).isError);
     assert.equal((await data(first('app_link_project', link, a))).chatProjectId, other.projectId);
     assert.equal((await data(second('get_canvas_feedback', {}, a))).projectId, other.projectId);
+    assert.equal(session(await second('open_design_canvas', {}, a)), editor, 'Switching projects should reuse this chat’s editor');
     assert.equal((await data(second('get_canvas_feedback', { projectId: aId }, a))).projectId, aId);
     const back = { projectId: aId, expectedProjectId: other.projectId };
     assert.equal((await data(second('app_link_project', back, a))).chatProjectId, aId);
@@ -70,17 +80,23 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     assert.equal((await data(first('app_poll', { projectId: other.projectId }))).chatProjectId, undefined);
     console.log('PASS preview and polling do not relink a chat, explicit linking is scoped, anonymous and stale requests cannot replace a target');
     // Deliberately re-opening a saved project remains possible in any connection.
-    await data(second('open_design_canvas', { projectId: aId }, b));
+    const sameProject = await second('open_design_canvas', { projectId: aId }, b);
+    assert.notEqual(session(sameProject), editor, 'Independent chats keep independent editor tabs');
     assert.equal((await open(first, b)).projectId, aId);
 
-    const anonymousA = await open(first);
+    const anon = await first('open_design_canvas', {});
+    const anonymousA = await data(anon);
+    assert.equal(session(await first('open_design_canvas', { projectId: anonymousA.projectId })), session(anon));
     assert.equal(anonymousA.chatLinked, false);
     await data(first('create_artboards', create));
-    const anonymousB = await open(first);
+    const another = await first('open_design_canvas', {});
+    assert.notEqual(session(another), session(anon));
+    const anonymousB = await data(another);
     assert.notEqual(anonymousA.projectId, anonymousB.projectId);
     assert.equal(anonymousB.artboardCount, 0);
     assert.equal((await first('create_artboards', create)).isError, true);
     assert.equal((await data(first('create_artboards', { ...create, projectId: anonymousB.projectId }))).projectId, anonymousB.projectId);
+    console.log('PASS Codex editor identity survives edits, reconnection and project switching, with isolated chats and anonymous projects');
     console.log('PASS project isolation across shared and separate MCP sessions, reconnection, explicit reopening and anonymous hosts');
 
     // An ordinary document must survive opening, joining and editing without a theme or extra boards.

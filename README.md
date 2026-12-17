@@ -42,7 +42,7 @@ Restart Codex. You can verify the ZIP against `SHA256SUMS` on the [release page]
 
 **Bring your own design.** Starting with 1.3.13, connecting Open Design sends no global design instructions. Keep your existing design system, references and workflow. Try “Show this HTML in Open Design at its original size and change just the headline.” External assets and fonts may be unavailable in the sandbox. Use Play for scripted interactions.
 
-**[Design in the same chat](docs/releases/v1.5.1.md).** With the plugin enabled, try “Design an island sailing homepage.” Once the chat is linked to a project, select a button and say “Make the button blue.” Codex chooses which tools to use. If the canvas stays closed, mention Open Design by name. A request like “Design” still needs a subject.
+**[Design in the same chat](docs/releases/v1.5.2.md).** With the plugin enabled, try “Design an island sailing homepage.” Once the chat is linked to a project, select a button and say “Make the button blue.” Codex chooses which tools to use. If the canvas stays closed, mention Open Design by name. A request like “Design” still needs a subject.
 
 **Copy as SVG.** Right-click an element, a selection or an artboard. Text and basic shapes stay editable where possible. Images and complex effects can become embedded bitmaps. The canvas tells you when it uses a bitmap for the whole selection. Resolve missing images and remove password inputs before copying.
 

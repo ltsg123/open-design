@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { canvasDriver, saved } from './canvas-driver.mjs';
 import { withEmbeddedHost } from './embedded-host.mjs';
 import { testProjectLink } from './project-link.mjs';
@@ -276,8 +277,68 @@ async function secondOpen({ ui, open, tool, data }, delayedAck) {
   return before;
 }
 
+// A background tab stops polling. Cross the old six-second heartbeat expiry
+// before editing, then let the original editor catch up on visibilitychange.
+async function hiddenRevisions({ ui, open, tool, data }) {
+  const project = await open();
+  const [ab] = await project.add('Background board');
+  const ref = { projectId: project.projectId, artboardId: ab.id };
+  const initial = await data('read_artboard', ref);
+  const child = canvasDriver(ui, true);
+  const frame = child.frame(ab.id);
+  let lastPoll = 0;
+  await withEmbeddedHost(async host => {
+    await ui.send('Page.navigate', { url: host + '/?live' });
+    await ui.waitFor('window.fixture?.ready');
+    await ui.evaluate(`window.fixture.open('${project.projectId}')`);
+    await ui.waitFor(`${frame} && ${child.doc}.defaultView.framesReady.has(${frame}.contentWindow)`);
+    await saved(async () => lastPoll, t => t > 0);
+    // Body edits arrive in place. Read the artboard's rendered tree because
+    // the iframe's original srcdoc stays unchanged after these updates.
+    await ui.evaluate(`
+      window.fixture.editor = ${child.doc};
+      window.fixture.editor.defaultView.addEventListener('message', event => {
+        if (event.source === ${frame}?.contentWindow && event.data?.tree) {
+          window.fixture.rendered = JSON.stringify(event.data.tree);
+        }
+      });
+      Object.defineProperty(window.fixture.editor, 'hidden', { configurable: true, value: true });
+      window.fixture.editor.dispatchEvent(new Event('visibilitychange'));
+    `);
+    await delay(7000);
+    assert.ok(Date.now() - lastPoll >= 6000, 'the hidden editor stopped polling');
+    let baseVersion = initial.htmlVersion;
+    for (const text of ['First revision', 'Latest revision']) {
+      const result = await tool('update_artboard', {
+        ...ref, baseVersion, html: initial.html.replace('Subtitle', text), summary: text,
+      });
+      assert.equal(result.structuredContent.projectId, ref.projectId);
+      assert.doesNotMatch(result.content[0].text, /open_design_canvas/i);
+      assert.equal(result.structuredContent.openedAt, undefined);
+      assert.equal(result._meta?.preferSidePanel, undefined);
+      assert.equal(result._meta?.browserUrl, undefined);
+      baseVersion = result.structuredContent.htmlVersion;
+    }
+    assert.ok(await ui.evaluate(`!window.fixture.rendered?.includes('revision')`));
+    await ui.evaluate(`
+      delete window.fixture.editor.hidden;
+      window.fixture.editor.dispatchEvent(new Event('visibilitychange'));
+    `);
+    await ui.waitFor("window.fixture.rendered?.includes('Latest revision')");
+    assert.ok(await ui.evaluate(`window.fixture.editor === ${child.doc}`));
+    assert.deepEqual(await ui.evaluate('window.fixture.requests'), ['fullscreen']);
+    assert.deepEqual(await ui.evaluate('window.fixture.links'), []);
+    console.log('PASS two edits after seven seconds hidden sync into the same panel without reopening');
+  }, async (name, args) => {
+    const result = await tool(name, args);
+    if (name === 'app_poll') lastPoll = Date.now();
+    return result;
+  });
+}
+
 export async function testJoin(context) {
   const { ui, open, data } = context;
+  await hiddenRevisions(context);
   const before = await secondOpen(context, true);
   await secondOpen(context, false);
   const remote = await open();

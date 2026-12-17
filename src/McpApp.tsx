@@ -55,7 +55,7 @@ interface ToastState {
   onAction?: () => void;
 }
 
-interface CanvasOpenResult { projectId?: string; focusArtboardId?: string; openedAt?: string; browserUrl?: string }
+interface CanvasOpenResult { projectId: string; focusArtboardId?: string; openedAt: string; browserUrl?: string }
 
 type Connection = 'connecting' | 'host' | 'browser' | 'offline';
 type ToolResult = { content?: { type: string; text?: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean } | null;
@@ -64,6 +64,20 @@ const POLL_MS = 1200;
 const INLINE_HEIGHT = 680;
 const UPDATE_INTERVAL_MS = 6 * 60 * 60_000;
 const UPDATE_RETRY_MS = 5 * 60_000;
+
+// Codex may remount the inline card with the very same tool result. Only the
+// first presentation should be allowed to move it into the side panel.
+function claimPanelOpen(result: CanvasOpenResult): boolean {
+  const opened = Date.parse(result.openedAt);
+  const age = Date.now() - opened;
+  if (age < 0 || age >= 60_000) return false;
+  try {
+    const key = 'open-design.panel.' + result.projectId;
+    if (Number(sessionStorage.getItem(key)) >= opened) return false;
+    sessionStorage.setItem(key, String(opened));
+  } catch { /* Sandboxed hosts can still deduplicate within this instance. */ }
+  return true;
+}
 
 function pinBrowserProject(projectId: string) {
   if (!window.__DC_BRIDGE__) return;
@@ -295,22 +309,21 @@ export default function McpApp() {
     appRef.current = app;
     let connected = false;
     let openResult: CanvasOpenResult | undefined;
+    let pendingExpansion = false;
     let requestedPanel = false;
-
     let isCodex = false;
-    let liveResult = false;
     type HostContext = ReturnType<McpHostApp['getHostContext']>;
     const maybeExpand = (ctx: HostContext) => {
-      if (!connected || !isCodex || !liveResult || requestedPanel || !ctx) return;
-      // Restored views are already in the side panel; don't reopen them on collapse.
-      if (ctx.displayMode === 'fullscreen') {
-        requestedPanel = true;
-      } else if (ctx.availableDisplayModes?.includes('fullscreen')) {
-        requestedPanel = true;
-        void app.requestDisplayMode({ mode: 'fullscreen' }).then(({ mode }) => {
-          if (appRef.current === app) setDisplayMode(mode);
-        }).catch(() => { /* A user-initiated request remains available. */ });
-      }
+      if (!connected || !isCodex || !pendingExpansion || !openResult || !ctx) return;
+      if (ctx.displayMode !== 'fullscreen' && !ctx.availableDisplayModes?.includes('fullscreen')) return;
+      // Consume the request even when Codex already chose fullscreen on our behalf.
+      pendingExpansion = false;
+      if (!claimPanelOpen(openResult) || ctx.displayMode === 'fullscreen' || requestedPanel) return;
+      requestedPanel = true;
+      void app.requestDisplayMode({ mode: 'fullscreen' }).then(({ mode }) => {
+        requestedPanel = mode === 'fullscreen';
+        if (appRef.current === app) setDisplayMode(mode);
+      }).catch(() => { requestedPanel = false; });
     };
     const showRequestedCanvas = async (result: CanvasOpenResult) => {
       maybeExpand(app.getHostContext());
@@ -321,16 +334,20 @@ export default function McpApp() {
     };
     app.ontoolresult = result => {
       const opened = result.structuredContent as CanvasOpenResult | undefined;
-      if (appRef.current !== app || result.isError || !opened?.projectId) return;
+      if (appRef.current !== app || result.isError || !opened?.projectId || !opened.openedAt) return;
+      // Writes also carry projectId. Only an actual, new open may switch or refit the canvas.
+      const stamp = Date.parse(opened.openedAt);
+      if (!Number.isFinite(stamp)) return;
+      if (openResult && stamp < Date.parse(openResult.openedAt)) return;
+      if (opened.projectId === openResult?.projectId && opened.openedAt === openResult.openedAt) return;
       openResult = opened;
+      pendingExpansion = true;
       const url = result._meta?.browserUrl ?? openResult.browserUrl;
       setBrowserUrl(typeof url === 'string' ? url : undefined);
       if (result._meta?.preferSidePanel === true) {
         isCodex = true;
         setCodexHost(true);
       }
-      const age = Date.now() - Date.parse(openResult.openedAt || '');
-      liveResult = age >= 0 && age < 60_000;
       if (connected) void showRequestedCanvas(openResult);
     };
     const applyHostContext = (ctx: HostContext) => {
@@ -342,7 +359,10 @@ export default function McpApp() {
       if (ctx.availableDisplayModes) setCanFullscreen(ctx.availableDisplayModes.includes('fullscreen'));
       maybeExpand(ctx);
     };
-    app.onhostcontextchanged = ctx => applyHostContext({ ...app.getHostContext(), ...ctx });
+    app.onhostcontextchanged = ctx => {
+      if (ctx.displayMode === 'inline') requestedPanel = false;
+      applyHostContext({ ...app.getHostContext(), ...ctx });
+    };
 
     (async () => {
       try {
@@ -504,8 +524,13 @@ export default function McpApp() {
       }
     };
     const id = window.setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
     tick();
-    return () => { stopped = true; window.clearInterval(id); };
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [connection, compactHost, callTool, fetchBoardFromServer, focusArtboard, saves]);
 
   const updateProject = useCallback(

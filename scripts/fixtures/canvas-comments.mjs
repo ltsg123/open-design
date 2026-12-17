@@ -177,6 +177,7 @@ export async function testComments({ ui, open, tool, data }) {
       }
       await waitFor(`fixture.messages.length === ${i+1}`);
       const message = await evaluate(`fixture.messages[${i}].content[0].text`);
+      assert.match(message, /in place without opening another tab/);
       for (const part of [project.projectId,ab.id,'#title',text]) assert.ok(message.includes(part));
       const received = await saved(project.read,p=>p.comments.length===i+2 && p.comments.at(-1).delivery==='sent');
       assert.equal(received.comments.at(-1).resolved,false);

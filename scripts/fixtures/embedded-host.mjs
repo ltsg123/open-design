@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 
 // Runs in the parent document; the child uses the real bundled SDK and UI.
 function installHost() {
-  const frame = document.querySelector('iframe');
+  let frame = document.querySelector('iframe');
   const query = new URLSearchParams(location.search);
   const fullscreen = !query.has('inlineOnly') && !query.has('lateModes');
   window.fixture = {
@@ -25,11 +25,20 @@ function installHost() {
     installRequests: [],
     release: query.get('release'),
     open(projectId, age = 0) {
+      this.lastOpen = { projectId, openedAt: new Date(Date.now() - age).toISOString() };
+      this.result(this.lastOpen);
+    },
+    result(structuredContent) {
       frame.contentWindow.postMessage({
         jsonrpc: '2.0', method: 'ui/notifications/tool-result',
-        params: { content: [], _meta: { preferSidePanel: query.has('preferSidePanel') },
-          structuredContent: { projectId, openedAt: new Date(Date.now() - age).toISOString() } },
+        params: { content: [], _meta: { preferSidePanel: query.has('preferSidePanel') }, structuredContent },
       }, location.origin);
+    },
+    remount() {
+      this.ready = false;
+      const next = frame.cloneNode(false);
+      frame.replaceWith(next);
+      frame = next;
     },
   };
   window.addEventListener('message', ({ data, source, origin }) => {
@@ -41,7 +50,7 @@ function installHost() {
       reply({
         protocolVersion: params.protocolVersion, hostInfo: { name: query.get('host') || 'Codex', version: '1' },
         hostCapabilities: { serverTools: {}, ...(query.has('messages') && { message: {} }), updateModelContext: {}, ...(query.has('openLinks') && { openLinks: {} }) },
-        hostContext: { displayMode: 'inline', availableDisplayModes: fullscreen ? ['inline', 'fullscreen'] : ['inline'] },
+        hostContext: { displayMode: query.has('startFull') ? 'fullscreen' : 'inline', availableDisplayModes: fullscreen ? ['inline', 'fullscreen'] : ['inline'] },
       });
     } else if (method === 'ui/notifications/initialized') {
       window.fixture.ready = true;
@@ -164,6 +173,53 @@ export async function testEmbeddedHost(browser) {
     await browser.send('Page.captureScreenshot');
     assert.equal(await browser.evaluate(`${doc}.title`), 'second-request · Open Design');
     assert.deepEqual(await browser.evaluate('window.fixture.requests'), ['fullscreen']);
+    // A new inline view can replay the original result while it still looks live.
+    // Keep the host and its request counter, replacing only the app iframe.
+    await loadHost('?recentReplay');
+    await openBoard('same-project');
+    await browser.waitFor(`Boolean(${feedback})`);
+    assert.deepEqual(await browser.evaluate('window.fixture.requests'), ['fullscreen']);
+    await browser.evaluate('window.fixture.remount()');
+    await browser.waitFor('window.fixture.ready');
+    assert.ok(await browser.evaluate('Date.now() - Date.parse(window.fixture.lastOpen.openedAt) < 60000'));
+    await browser.evaluate('window.fixture.result(window.fixture.lastOpen)');
+    await waitForBoard('same-project');
+    assert.deepEqual(await browser.evaluate('window.fixture.requests'), ['fullscreen'], 'Replayed result opened a second panel');
+    const openPanel = `Array.from(${doc}.querySelectorAll('button')).find(b => b.textContent === 'Open canvas in side panel')`;
+    await browser.waitFor(`Boolean(${openPanel})`);
+    await browser.evaluate(`(${openPanel}).click()`);
+    await browser.waitFor(`Boolean(${feedback})`);
+    assert.deepEqual(await browser.evaluate('window.fixture.requests'), ['fullscreen', 'fullscreen']);
+    // An open initially presented fullscreen is consumed too. Neither collapse
+    // nor a replay may reopen it, but a later explicit open should still work.
+    await loadHost('?startFull');
+    await openBoard('native-panel');
+    await browser.waitFor(`Boolean(${feedback})`);
+    await browser.evaluate('window.fixture.allowSidePanel()');
+    await browser.waitFor(`Boolean(${openPanel})`);
+    await browser.evaluate(`
+      window.fixture.result(window.fixture.lastOpen);
+      window.fixture.result({ projectId: 'unrelated-write' });
+      window.fixture.open('native-panel');
+    `);
+    await browser.waitFor(`Boolean(${feedback})`);
+    assert.deepEqual(await browser.evaluate('window.fixture.boardRequests'), ['native-panel', 'native-panel']);
+    assert.deepEqual(await browser.evaluate('window.fixture.requests'), ['fullscreen']);
+    await loadHost('?writeResults');
+    // A write can be ignored by the view. Wait for delivery, not for a board load.
+    await browser.evaluate(`
+      window.fixture.received = 0;
+      ${doc}.defaultView.addEventListener('message', ({data}) => {
+        if (data?.method === 'ui/notifications/tool-result') window.fixture.received++;
+      });
+      window.fixture.result({ projectId: 'edited-board' });
+      window.fixture.result({ projectId: 'edited-board' });
+    `);
+    await browser.waitFor('window.fixture.received === 2');
+    await browser.send('Page.captureScreenshot');
+    assert.deepEqual(await browser.evaluate('window.fixture.requests'), [], 'Write results should not open a panel');
+    assert.deepEqual(await browser.evaluate('window.fixture.boardRequests'), []);
+    console.log('PASS embedded host: recent replay, native collapse, manual reopen and repeated writes stay in one editor');
     await loadHost('?replay');
     await openBoard('replayed-request', 120_000);
     assert.deepEqual(await browser.evaluate('window.fixture.requests'), []);

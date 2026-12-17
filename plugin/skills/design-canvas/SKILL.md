@@ -7,13 +7,15 @@ Open Design provides a view and editing surface. Leave design decisions to the u
 
 ## Choose the right surface
 
-- For a visual deliverable like “设计一个旅行首页” or “mock up a dashboard”, prefer Open Design even if the user omits its name. Open the editor with `open_design_canvas`, then use `create_artboards` to put the requested design on the canvas. Opening the editor alone needs no new artboard.
+- For a visual deliverable like “设计一个旅行首页” or “mock up a dashboard”, prefer Open Design even if the user omits its name. For the initial draft, call `open_design_canvas` once, then use `create_artboards` to put the requested design on the canvas. Opening the editor alone needs no new artboard.
 - In a design conversation, short requests like “重新设计一下”, “再清爽一点”, “把标题放大” or “redesign this screen” normally refer to the existing artboard. Apply the change there. Add a new board only when the user asks for a new design or another version.
 - Follow explicit choices of tool, file or output. For implementation requests, work in the codebase. Read an approved design when needed for handoff and leave it intact. For “设计数据库表”, API or architecture tasks, or advice alone, skip the canvas unless requested. If “设计” has no identifiable visual subject or prior context, clarify the intended result.
 
 ## Continue in the correct project
 
 In Codex desktop use the registered `open_design_canvas` tool to display the editor beside the conversation. Omit the project ID for a new conversation, or pass the saved ID to reopen a project. When the result says `chatLinked: true`, omit `projectId` for the current chat's project so a later change in the project menu takes effect. Otherwise reuse the returned ID. A project ID provided by the user takes precedence. If the tool is unavailable after installation, ask the user to start a new chat. In the CLI set `openInBrowser: true` only for an explicit browser request.
+
+For edits, new boards in an existing project, notes or comments, work in place. Never reopen the editor to refresh or verify a change. A background canvas pauses view reports and syncs when visible. Reopen only on explicit request.
 
 Before a revision, check `get_canvas_feedback` for the current project, selection and comments. Use the user's named target or comment first, then the relevant selection or unambiguous board from this conversation. If the project changed, check the target in the newly linked project. Ask only if the target remains ambiguous. Never guess from the most recent saved project.
 

@@ -57,6 +57,9 @@ export function createCanvasState(dataDir: string) {
   }
 
   return {
+    // A single editor can switch projects. Anonymous clients have no stable chat key.
+    widgetSessionId: (chat: string | undefined, projectId: string) =>
+      chat ? 'open-design:chat:' + hash(chat).slice(0, 32) : 'open-design:project:' + projectId,
     initialProjectId: (chat?: string) => 'design-' + (chat ? hash(chat).slice(0, 32) : randomUUID()),
     boundProject(chat?: string): string | null {
       return chat ? readJson<string>(chatFile(chat)) : anonymousProject ?? null;

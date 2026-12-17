@@ -43,7 +43,7 @@ export function commentLocation(page: CanvasPage, c: Pick<CanvasComment, 'select
 export function commentRequest(project: DesignProject, items: ReviewItem[]) {
   const pages = getProjectPages(project);
   return [
-    t('Please review these Open Design comments in the current chat. Only change the requested targets.'),
+    t('Please review these Open Design comments in the current chat. Update only the requested targets in place without opening another tab.'),
     `${project.canvasTitle || project.title} · projectId: ${project.id}`,
     project.aiGuard ? JSON.stringify({ aiGuard: project.aiGuard }) : '',
     ...items.map(({ comment: c, pageId }) => {
