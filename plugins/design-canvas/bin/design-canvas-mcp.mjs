@@ -33808,7 +33808,7 @@ var require_websocket_server = __commonJS({
 });
 
 // package.json
-var version = "1.5.1";
+var version = "1.5.2";
 var package_default = {
   name: "open-design",
   private: true,
@@ -44031,6 +44031,8 @@ function createCanvasState(dataDir) {
     return readJson(projectFile(projectId, client + ".json"));
   }
   return {
+    // A single editor can switch projects. Anonymous clients have no stable chat key.
+    widgetSessionId: (chat, projectId) => chat ? "open-design:chat:" + hash(chat).slice(0, 32) : "open-design:project:" + projectId,
     initialProjectId: (chat) => "design-" + (chat ? hash(chat).slice(0, 32) : randomUUID()),
     boundProject(chat) {
       return chat ? readJson(chatFile(chat)) : anonymousProject ?? null;
@@ -45989,7 +45991,7 @@ var zhCN = {
   "All comments": "\u5168\u90E8\u8BC4\u8BBA",
   "Selection changed. Regenerate the handoff before copying.": "\u9009\u4E2D\u7684\u753B\u677F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u6458\u8981\u518D\u590D\u5236\u3002",
   "1 changed artboard": "1 \u4E2A\u753B\u677F\u6709\u53D8\u5316",
-  "Please review these Open Design comments in the current chat. Only change the requested targets.": "\u8BF7\u5728\u5F53\u524D\u5BF9\u8BDD\u5904\u7406\u4EE5\u4E0B Open Design \u6279\u6CE8\uFF0C\u4EC5\u4FEE\u6539\u6307\u5B9A\u7684\u5BF9\u8C61\u3002",
+  "Please review these Open Design comments in the current chat. Update only the requested targets in place without opening another tab.": "\u8BF7\u5728\u5F53\u524D\u5BF9\u8BDD\u5904\u7406\u4EE5\u4E0B Open Design \u6279\u6CE8\uFF0C\u5728\u539F\u753B\u5E03\u4E0A\u4EC5\u4FEE\u6539\u6307\u5B9A\u5BF9\u8C61\uFF0C\u65E0\u9700\u65B0\u5F00\u6807\u7B7E\u9875\u3002",
   "Implementation handoff": "\u5B9E\u73B0\u4EA4\u63A5\u6458\u8981",
   "Missing": "\u7F3A\u5931",
   "Confirmed decisions": "\u5DF2\u786E\u8BA4\u51B3\u7B56",
@@ -47667,7 +47669,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "open_design_canvas",
     title: "Open Design",
-    description: "Open or resume Open Design when the user requests a canvas or a visual draft of a website, app screen, dashboard or prototype (e.g. \u201C\u8BBE\u8BA1\u4E00\u4E2A\u9996\u9875\u201D), even without naming Open Design. Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. For existing canvas edits, check get_canvas_feedback first. If the subject of \u201C\u8BBE\u8BA1\u201D is unclear, ask what to design.",
+    description: "Open or resume Open Design when the user requests a canvas or a visual draft of a website, app screen, dashboard or prototype (e.g. \u201C\u8BBE\u8BA1\u4E00\u4E2A\u9996\u9875\u201D), even without naming Open Design. Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. Open once for the initial draft or when explicitly asked to reopen. For existing designs start with get_canvas_feedback. Never reopen to edit, refresh or verify a change. If the subject of \u201C\u8BBE\u8BA1\u201D is unclear, ask what to design.",
     inputSchema: {
       type: "object",
       properties: {
@@ -47682,7 +47684,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "create_artboards",
     title: "Create artboards",
-    description: "Create a new visual design in Open Design from HTML. Use after open_design_canvas for new screens or requested alternatives. Each call adds up to six boards. For revisions use update_artboard.",
+    description: "Create a new visual design in Open Design from HTML. Add new screens or requested alternatives to the linked canvas without reopening it. Each call adds up to six boards. For revisions use update_artboard.",
     inputSchema: {
       type: "object",
       properties: {
@@ -47716,7 +47718,7 @@ var TOOL_DEFINITIONS = [
   {
     name: "update_artboard",
     title: "Update artboard",
-    description: "Revise the existing Open Design artboard in place for visual follow-ups like \u201C\u518D\u6E05\u723D\u4E00\u70B9\u201D or \u201Cmake the title larger\u201D. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.",
+    description: "Revise the existing Open Design artboard in place for visual follow-ups like \u201C\u518D\u6E05\u723D\u4E00\u70B9\u201D or \u201Cmake the title larger\u201D. The canvas syncs automatically. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.",
     inputSchema: {
       type: "object",
       properties: {
@@ -48087,10 +48089,8 @@ function revisionHint(ctx, projectId) {
 }
 var missingEditTarget = "No canvas is linked here. For an existing design, use its projectId or ask which project to reopen.";
 function canvasStatusLine(ctx, projectId) {
-  if (ctx.state.viewSeenWithin(projectId, 6e3)) return "The open canvas refreshes on its own.";
   if (ctx.conversation && chatProjectId(ctx) !== projectId) return "This write did not switch the current chat\u2019s project.";
-  const args = ctx.conversation ? "{}" : JSON.stringify({ projectId });
-  return `To show the canvas, call open_design_canvas(${args}).`;
+  return "Saved in place. The canvas syncs when visible. Do not open another tab to display or verify this change.";
 }
 function buildNotes(raw, stamp, x0, y) {
   return raw.map((n, idx) => ({
@@ -48136,7 +48136,7 @@ async function handleToolCall(name, rawArgs, ctx) {
         artboardCount: proj.artboards.length,
         ...opened.browserUrl ? { browserUrl: opened.browserUrl } : {}
       });
-      if (opened.viewMeta) result._meta = opened.viewMeta;
+      result._meta = { ...opened.viewMeta, "openai/widgetSessionId": ctx.state.widgetSessionId(ctx.conversation, proj.id) };
       return result;
     }
     case "create_artboards": {
@@ -48380,6 +48380,7 @@ ${ab.html}`,
       const viewFresh = view && view.projectId === proj.id && Date.now() - Date.parse(view.at) < 10 * 6e4;
       const payload = {
         projectId: proj.id,
+        chatLinked: chatProjectId(ctx) === proj.id,
         title: proj.title,
         revision: proj.revision ?? 0,
         aiGuard: proj.aiGuard,
@@ -48390,7 +48391,7 @@ ${ab.html}`,
           selectedElement: view.selectedElement ? { ...view.selectedElement, artboardTitle: titleOf(view.selectedElement.artboardId) } : void 0,
           visibleArtboards: (view.visibleArtboardIds || []).slice(0, 12).map((id) => ({ id, title: titleOf(id) })),
           handEditsThisSession: view.edits
-        } : "no canvas open right now",
+        } : "No recent selection information. The canvas may be in the background.",
         artboards: all.map(({ pg, ab }) => ({
           id: ab.id,
           title: ab.title,
@@ -48840,6 +48841,7 @@ function clientShowsAppViews() {
   const ui = H(server.getClientCapabilities());
   return Boolean(ui?.mimeTypes?.includes(L));
 }
+var pendingBrowserOpens = /* @__PURE__ */ new Set();
 async function onOpenCanvas(projectId, browserRequested) {
   const showsApp = clientShowsAppViews();
   const plugin = process.env.DESIGN_CANVAS_INSTALL_CHANNEL === "codex-plugin";
@@ -48857,11 +48859,15 @@ async function onOpenCanvas(projectId, browserRequested) {
   if (showsApp) {
     return { viewMeta: { browserUrl, preferSidePanel: codexPanel } };
   }
-  const openedAt = Date.now();
-  setTimeout(() => {
-    const viewAppeared = state.viewSeenWithin(projectId, Date.now() - openedAt + 500, "host");
-    if (!viewAppeared && !state.viewSeenWithin(projectId, 5e3, "browser")) openInBrowser(browserUrl);
-  }, 2500);
+  if (!pendingBrowserOpens.has(projectId)) {
+    pendingBrowserOpens.add(projectId);
+    const openedAt = Date.now();
+    setTimeout(() => {
+      pendingBrowserOpens.delete(projectId);
+      const viewAppeared = state.viewSeenWithin(projectId, Date.now() - openedAt + 500, "host");
+      if (!viewAppeared && !state.viewSeenWithin(projectId, 5e3, "browser")) openInBrowser(browserUrl);
+    }, 2500);
+  }
   return {
     browserUrl,
     note: "Open Design opens in the local browser."
