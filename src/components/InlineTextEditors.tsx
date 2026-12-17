@@ -1,6 +1,40 @@
 import { t } from '../i18n';
 import React, { useEffect, useRef } from 'react';
 
+/** Keep unfinished names in the input, including any IME preedit text. Only blur commits. */
+export function RenameInput({ name, label, onFinish, className, autoFocus = true }: {
+  name: string;
+  label: string;
+  onFinish: (next?: string) => void;
+  className: string;
+  autoFocus?: boolean;
+}) {
+  const cancelled = useRef(false);
+  return <input type="text" data-canvas-rename="" aria-label={label} autoFocus={autoFocus}
+    defaultValue={name} className={className}
+    onPointerDown={e => e.stopPropagation()}
+    onFocus={e => { cancelled.current = false; e.currentTarget.select(); }}
+    onBlur={e => {
+      const next = e.currentTarget.value.trim();
+      if (cancelled.current || !next || next === name) {
+        e.currentTarget.value = name;
+        onFinish();
+      } else {
+        e.currentTarget.value = next;
+        onFinish(next);
+      }
+    }}
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelled.current = e.key === 'Escape';
+      e.currentTarget.blur();
+    }}
+  />;
+}
+
 interface AutoGrowInlineTextareaProps {
   value: string;
   onChange: (next: string) => void;

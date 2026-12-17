@@ -13,7 +13,7 @@ export interface ExternalClipboardData {
 const svgNS = 'http://www.w3.org/2000/svg';
 const htmlNS = 'http://www.w3.org/1999/xhtml';
 const htmlTags = new Set(('div span p section article main header footer nav aside figure figcaption h1 h2 h3 h4 h5 h6 ' +
-  'b strong i em u s del small sub sup mark code pre blockquote ul ol li dl dt dd br hr a button img table caption ' +
+  'b strong i em u s del small sub sup mark code pre blockquote ul ol li dl dt dd br hr a button picture img table caption ' +
   'thead tbody tfoot tr th td').split(' '));
 const svgTags = new Set(('svg g defs path rect circle ellipse line polyline polygon text tspan title desc ' +
   'linearGradient radialGradient stop clipPath mask pattern marker symbol use image foreignObject').split(' '));
@@ -32,8 +32,9 @@ const cssProperties = new Set(('color background background-color background-ima
   'border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius box-shadow ' +
   'box-sizing aspect-ratio opacity display position left top right bottom inset z-index overflow overflow-x overflow-y ' +
   'flex flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-content align-self justify-content ' +
-  'grid-template-columns grid-template-rows grid-column grid-row grid-auto-flow gap column-gap row-gap ' +
-  'transform transform-origin object-fit list-style-type fill fill-opacity stroke stroke-width stroke-opacity ' +
+  'grid-template-columns grid-template-rows grid-auto-columns grid-auto-rows grid-column grid-row grid-auto-flow ' +
+  'grid-column-start grid-column-end grid-row-start grid-row-end gap column-gap row-gap order justify-items justify-self ' +
+  'transform transform-origin object-fit object-position list-style-type fill fill-opacity stroke stroke-width stroke-opacity ' +
   'stroke-linecap stroke-linejoin stroke-dasharray').split(' '));
 for (const edge of ['top', 'right', 'bottom', 'left']) {
   for (const detail of ['width', 'style', 'color']) cssProperties.add('border-' + edge + '-' + detail);
@@ -59,7 +60,8 @@ function staticValue(value: string, ids: ReadonlySet<string>, isolated: boolean)
 const shorthands = ('background background-position font border border-top border-bottom border-left border-right ' +
   'border-color border-width border-style border-radius margin padding gap grid-column grid-row inset overflow flex text-decoration').split(' ');
 
-function copyStyles(source: CSSStyleDeclaration, target: CSSStyleDeclaration, ids: ReadonlySet<string>, isolated: boolean) {
+function copyStyles(source: CSSStyleDeclaration, target: CSSStyleDeclaration, ids: ReadonlySet<string>, notices?: Set<string>) {
+  const isolated = !!notices;
   // With var(), CSSOM enumerates pending longhands whose values are empty.
   // Read the authored shorthand itself and apply the same static-value policy.
   const names = Array.from(source);
@@ -72,28 +74,57 @@ function copyStyles(source: CSSStyleDeclaration, target: CSSStyleDeclaration, id
     const generatedText = isolated && name === 'content' && /^(?:none|normal|"[^"]*"|'[^']*')$/.test(value);
     if ((cssProperties.has(name) || generatedText || (isolated && /^--[\w-]+$/.test(name))) && staticValue(value, ids, isolated)) {
       target.setProperty(name, value, source.getPropertyPriority(name));
+    } else if (/(?:url|image-set)\s*\(/i.test(value)) {
+      notices?.add(t("Linked images were not included"));
+    } else if (notices && source.cssText.includes(name + ':')) {
+      notices?.add(t("Some styles were not supported"));
     }
   }
 }
 
 // Whole documents open in a fresh artboard, so class/id selectors remain scoped to
 // that design. Never insert a stylesheet from the clipboard into an existing artboard.
-function artboardCss(input: Document, doc: Document, ids: ReadonlySet<string>): string {
+function artboardCss(input: Document, doc: Document, ids: ReadonlySet<string>, notices: Set<string>): string {
+  const unsupported = t("Some styles were not supported");
+  // Keep viewport conditions, never the original contents of a grouping rule.
+  // Even within a media query, every selector and declaration is filtered again.
+  function media(condition: string, content: string) {
+    if (!/^[\w\s.,:()+%<>=\/-]+$/.test(condition) || /<\/|url\s*\(/i.test(condition) || condition === 'not all') {
+      notices.add(unsupported);
+      return '';
+    }
+    return content ? '@media ' + condition + '{' + content + '}' : '';
+  }
+  function cleanRules(rules: CSSRuleList, depth = 0): string {
+    const result: string[] = [];
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule && depth < 8) {
+        result.push(media(rule.conditionText, cleanRules(rule.cssRules, depth + 1)));
+      } else if (rule instanceof CSSFontFaceRule) {
+        notices.add(t("Custom fonts were not loaded"));
+      } else if (rule instanceof CSSStyleRule && /^[\w.#*,:>+~\s-]+$/.test(rule.selectorText)) {
+        const decl = doc.createElement('span').style;
+        copyStyles(rule.style, decl, ids, notices);
+        if (decl.cssText) result.push(rule.selectorText + '{' + decl.cssText + '}');
+        if (rule.cssRules?.length) notices.add(unsupported);
+      } else notices.add(unsupported);
+    }
+    return result.join('\n');
+  }
   const result: string[] = [];
   for (const style of input.querySelectorAll('style')) {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(style.textContent || '');
-    for (const rule of sheet.cssRules) {
-      if (!(rule instanceof CSSStyleRule) || !/^[\w.#*,:>+~\s-]+$/.test(rule.selectorText)) continue;
-      const decl = doc.createElement('span').style;
-      copyStyles(rule.style, decl, ids, true);
-      if (decl.cssText) result.push(rule.selectorText + '{' + decl.cssText + '}');
-    }
+    const css = style.textContent || '';
+    if (/@import\b/i.test(css)) notices.add(t("Linked stylesheets were not loaded"));
+    sheet.replaceSync(css);
+    const rules = cleanRules(sheet.cssRules);
+    const condition = style.getAttribute('media')?.trim();
+    result.push(condition ? media(condition, rules) : rules);
   }
   return result.join('\n');
 }
 
-function rasterData(value: string): boolean {
+export function rasterData(value: string): boolean {
   // Keep self-contained raster images. SVG and HTML data URLs can contain active documents.
   return value.length <= 24 * 1024 * 1024 &&
     /^data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/|gif;base64,R0lGOD|webp;base64,UklGR)[A-Za-z0-9+/]*={0,2}$/i.test(value);
@@ -103,7 +134,8 @@ const boardTags = new Set(['body','label','input','textarea','select','option','
 const staticContainers = new Set(['sc-if','sc-for','form']);
 const withoutBindings = (s: string) => s.replace(/\{\{[^{}]*\}\}/g, '');
 
-function copyElement(node: Element, doc: Document, ids: ReadonlySet<string>, depth: number, isolated: boolean): Element | null {
+function copyElement(node: Element, doc: Document, ids: ReadonlySet<string>, depth: number, notices?: Set<string>): Element | null {
+  const isolated = !!notices;
   if (depth > 80) return null;
   const tag = node.localName === 'x-dc' || (isolated && staticContainers.has(node.localName)) ? 'div' : node.localName;
   const svg = node.namespaceURI === svgNS;
@@ -126,6 +158,7 @@ function copyElement(node: Element, doc: Document, ids: ReadonlySet<string>, dep
   if (isolated && node.hasAttribute('class')) result.setAttribute('class', withoutBindings(node.getAttribute('class')!).trim());
   for (const attr of Array.from(node.attributes)) {
     const { name, value } = attr;
+    if (/^on/i.test(name)) notices?.add(t("Scripts and external dependencies were not loaded"));
     if (svg && svgAttributes.has(name) && staticValue(value, ids, isolated)) result.setAttribute(name, value);
     if (svg && (name === 'href' || name === 'xlink:href') &&
         ((value.startsWith('#') && ids.has(value.slice(1))) || (tag === 'image' && rasterData(value)))) {
@@ -137,12 +170,18 @@ function copyElement(node: Element, doc: Document, ids: ReadonlySet<string>, dep
       result.setAttribute(name, value);
     }
   }
-  if (tag === 'img' && !result.hasAttribute('src')) return null;
+  if (tag === 'img' && !result.hasAttribute('src')) {
+    // Retain the original size and alternative text without keeping a URL.
+    notices?.add(t("Linked images were not included"));
+    result.setAttribute('data-dc-missing-image', 'true');
+    if (!result.getAttribute('alt')) result.setAttribute('alt', t("Missing image"));
+  }
+  if ((tag === 'image' || tag === 'use') && !result.hasAttribute('href')) notices?.add(t("Linked images were not included"));
   if (node.hasAttribute('style')) {
     // Parse individual declarations with the browser, then admit only static presentation properties.
     const source = (node as HTMLElement | SVGElement).style;
     const target = (result as HTMLElement | SVGElement).style;
-    copyStyles(source, target, ids, isolated);
+    copyStyles(source, target, ids, notices);
   }
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType === Node.TEXT_NODE) {
@@ -150,7 +189,7 @@ function copyElement(node: Element, doc: Document, ids: ReadonlySet<string>, dep
       result.append(doc.createTextNode(isolated ? withoutBindings(text) : text));
     }
     else if (child.nodeType === Node.ELEMENT_NODE) {
-      const clean = copyElement(child as Element, doc, ids, depth + 1, isolated);
+      const clean = copyElement(child as Element, doc, ids, depth + 1, notices);
       if (clean) result.append(clean);
     }
   }
@@ -161,7 +200,7 @@ function vectorIds(elements: NodeListOf<Element>) {
   return new Set(Array.from(elements).filter(el => el.namespaceURI === svgNS && identifier.test(el.id)).map(el => el.id));
 }
 
-function cleanArtboard(markup: string, notices: Set<string>): string {
+export function cleanArtboard(markup: string, notices: Set<string>): string {
   if (!markup || markup.length > maxMarkupLength) return '';
   // Detached HTML documents have no browsing context. Parsing here retains the
   // document body and stylesheet selectors without activating scripts or resources.
@@ -173,13 +212,16 @@ function cleanArtboard(markup: string, notices: Set<string>): string {
     notices.add(t("Dynamic templates were not expanded"));
   }
   if (input.querySelector('input,textarea,select,form')) notices.add(t("Form controls are static"));
-  if (input.querySelector('script,link[rel="stylesheet"]')) notices.add(t("Scripts and external dependencies were not loaded"));
+  if (input.querySelector('script')) notices.add(t("Scripts and external dependencies were not loaded"));
+  if (input.querySelector('link[rel~="stylesheet"]')) notices.add(t("Linked stylesheets were not loaded"));
+  if (input.querySelector('link[as="font"]')) notices.add(t("Custom fonts were not loaded"));
+  if (input.querySelector('[srcset], picture, [poster]')) notices.add(t("Linked images were not included"));
   const doc = document.implementation.createHTMLDocument('');
   const ids = vectorIds(elements);
-  const body = copyElement(input.body, doc, ids, 0, true);
+  const body = copyElement(input.body, doc, ids, 0, notices);
   if (!body) return '';
   doc.body.replaceWith(body);
-  const css = artboardCss(input, doc, ids);
+  const css = artboardCss(input, doc, ids, notices);
   // A JS-only mount node, once its scripts are removed, contains no design.
   if (!body.textContent?.trim() && !body.querySelector('img,path,rect,circle,line,text,ellipse,polygon,polyline,hr,input,textarea,select') &&
       !/(?:background|border|box-shadow|content)\s*[-\w]*\s*:/i.test(css + body.outerHTML)) return '';
@@ -189,12 +231,18 @@ function cleanArtboard(markup: string, notices: Set<string>): string {
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }
 
-function cleanMarkup(markup: string, doc: Document): Element[] {
-  if (!markup || markup.length > maxMarkupLength) return [];
+function cleanMarkup(markup: string, doc: Document, notices: Set<string>, limit = maxMarkupLength): Element[] {
+  if (!markup || markup.length > limit) return [];
   const input = doc.createElement('template');
   input.innerHTML = markup;
   const elements = input.content.querySelectorAll('*');
   if (elements.length > 10000) return [];
+  // A fragment may be inserted into an existing design. Do not apply global
+  // media rules there, but make the loss visible to the person pasting it.
+  if (Array.from(input.content.querySelectorAll('style')).some(style =>
+    style.hasAttribute('media') || /@media\b/i.test(style.textContent || ''))) {
+    notices.add(t("Media queries require a separate artboard"));
+  }
   const ids = vectorIds(elements);
   const roots: Element[] = [];
   for (const node of Array.from(input.content.childNodes)) {
@@ -203,14 +251,14 @@ function cleanMarkup(markup: string, doc: Document): Element[] {
       span.textContent = node.textContent;
       roots.push(span);
     } else if (node.nodeType === Node.ELEMENT_NODE) {
-      const clean = copyElement(node as Element, doc, ids, 0, false);
+      const clean = copyElement(node as Element, doc, ids, 0);
       if (clean) roots.push(clean);
     }
   }
   return roots;
 }
 
-export function importExternalClipboard(data: ExternalClipboardData): CanvasClip | null {
+export function importExternalClipboard(data: ExternalClipboardData, ownSvg = false): CanvasClip | null {
   const doc = document.implementation.createHTMLDocument('');
   const text = data.text ?? '';
   let html = data.html;
@@ -240,16 +288,21 @@ export function importExternalClipboard(data: ExternalClipboardData): CanvasClip
   const rootTag = text.match(/^\s*(?:<\?xml\s[^>]*>\s*)?<([a-z][\w-]*)\b/i)?.[1].toLowerCase();
   const plainMarkup = rootTag && (rootTag === 'svg' || htmlTags.has(rootTag));
   let roots: Element[] = [];
+  const notices = new Set<string>();
   let source = 'external';
   for (const markup of [editableFragment, data.svg, html, plainMarkup ? text : undefined]) {
     if (!markup) continue;
-    roots = cleanMarkup(markup, doc);
+    notices.clear();
+    // Our own SVG may contain embedded PNGs. Keep the normal markup limit for
+    // external input and the same element count and sanitization for both.
+    roots = cleanMarkup(markup, doc, notices, ownSvg && markup === data.svg ? 32 * 1024 * 1024 : maxMarkupLength);
     if (roots.length) break;
   }
-  if (!roots.length && data.png && rasterData(data.png)) {
+  if ((!roots.length || (roots.length === 1 && roots[0].matches('img[data-dc-missing-image]'))) &&
+      data.png && rasterData(data.png)) {
     const img = doc.createElement('img');
     img.src = data.png;
-    roots.push(img);
+    roots = [img];
   }
   if (!roots.length && !figmaLayers && text.trim() && text.length <= maxMarkupLength && !plainMarkup) {
     const label = doc.createElement('div');
@@ -298,7 +351,8 @@ export function importExternalClipboard(data: ExternalClipboardData): CanvasClip
       const html = el.outerHTML;
       return { html, styledHtml: html, rect: { left: r.left, top: r.top, width: Math.max(1, width), height: Math.max(1, height) } };
     });
-    return { kind: 'elements', source, items };
+    if (surface.querySelector('img[data-dc-missing-image]')) notices.add(t("Linked images were not included"));
+    return { kind: 'elements', source, items, importNotice: [...notices].join('\n') || undefined };
   } finally {
     host.remove();
   }

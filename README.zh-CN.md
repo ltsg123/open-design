@@ -2,21 +2,21 @@
 
 # Open Design
 
-**在 Codex 旁边，直接动手改设计。**
+**Open Design 是 Codex 里的开源设计画布。**
 
-An editable HTML canvas for Codex. Compare designs, move elements, leave comments and export locally.
+让 Codex 起稿，在画布上直接改文字、调布局、试交互。把批注钉在要改的地方，定稿后让 Codex 接着写代码。
 
-[**下载最新版 ZIP**](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)　·　[安装插件](#安装到-codex)　·　[本地体验](#本地体验)　·　[English](README.md)　·　[MIT](LICENSE)
+[**观看 55 秒主宣传片**](docs/open-design.zh-CN.mp4?raw=true) · [下载最新版 ZIP](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip)　·　[安装](#安装到-codex)　·　[本地体验](#本地体验)　·　[English](README.md)　·　[MIT](LICENSE)
 
 </div>
 
-[![在 Open Design 中手动居中 FLUX 标题，再按批注把海报背景从蓝色改成橙色。标题位置和右侧入场证保持不变。](docs/open-design.gif)](docs/open-design.mp4?raw=true)
+[![从 Claude Design 同题分屏进入 Codex，查看多画板起稿、手动编辑、批注改稿、看板与手机原型播放，最后运行旅行网页](docs/open-design.zh-CN.gif)](docs/open-design.zh-CN.mp4?raw=true)
 
-<p align="center"><a href="docs/open-design.mp4?raw=true">下载 24 秒英文演示</a>　·　<a href="https://github.com/ltsg123/open-design/releases">版本记录</a>　·　<a href="https://github.com/ltsg123/open-design/issues">反馈问题</a></p>
+**喜欢 Claude Design？** 看看在 Codex 里怎么做。从第 13 秒开始，拖动网页标题、修改播放器曲名，再把三张画板对齐。第 25 秒，给按钮批注「只把按钮改成橙色，标题位置别动」。核对改稿后，试用看板和手机原型，最后点开网页里的六天航线。
 
-先把海报上的 FLUX 标题拖到中间，再选中蓝色背景，留下批注「换成亮橙色」。让 Codex 按批注改稿后，标题仍然居中，右侧的荧光绿入场证也保持原样。
+[40 秒 Claude Design 对标片](docs/claude-design-comparison.zh-CN.mp4?raw=true) · [64 秒完整演示](docs/open-design-full.zh-CN.mp4?raw=true) · [英文主片](docs/open-design.mp4?raw=true) · [试用五张画板](examples/README.md) · [版本记录](https://github.com/ltsg123/open-design/releases) · [反馈问题](https://github.com/ltsg123/open-design/issues)
 
-<sub>画布由 Codex 加载，拖拽、批注和更新均为实际操作。视频使用 1.4.0 的原生英文界面、预制画稿和脚本对话，省略了生成时间。</sub>
+<sub>开场用本机控件与原创示意稿展示 [Claude Design 工作流](https://academy.claude.com/tutorials/using-claude-design-for-prototypes-and-ux)。Open Design 使用开发版实录，Codex app-server 通过 MCP 读写画板。对话为脚本示意，播放器和行程网页采用本地示例代码，未调用在线模型。发行版功能以更新说明为准。</sub>
 
 ## 安装到 Codex
 
@@ -38,26 +38,39 @@ node install-codex.mjs
 
 **界面语言**　从 1.4.0 开始，画布默认跟随宿主或浏览器语言。点击左上角的项目名，在「界面语言」选择简体中文、English 或跟随系统。切换时保留画稿、批注和撤销记录。
 
-[打开设计示例](examples/README.md) · [查看更新说明](docs/releases/v1.4.0.md)
+[打开设计示例](examples/README.md) · [查看更新说明](docs/releases/v1.5.0.md)
 
 [![Daymark 旅行网站、Petal 音乐播放器和 FLUX 音乐节海报与入场证](docs/examples.png)](examples/README.md)
 
 **Open Design 只负责展示和编辑。** 从 1.3.13 起，连接时不再向所有对话发送设计指令。可以沿用自己的设计系统、参考图和工作流。已有页面可以直接说「把这份 HTML 按原尺寸放到 Open Design，只改标题文字」。画板在独立的浏览器环境中显示，外部图片和字体可能受限，依赖脚本的交互请在播放模式下查看。
 
+**在同一对话里改稿**　启用插件后，可以说「设计一个海岛旅行首页」。对话关联到项目后，选中按钮，接着说「把按钮改成蓝色」，无需重复说「回画布」。Codex 会自行选择工具，未打开画布时可以点名 Open Design。只说「设计」时还需要说明想做什么。
+
+**复制为 SVG**　右键点击元素、多选区域或画板，选择「复制为 SVG」。文字和基本图形尽量保留为可编辑对象。图片和复杂效果可能内嵌为位图，必要时整张选区会转为图片并提示。缺图或含密码输入框时，请先处理再复制。
+
 在 Codex 新对话中输入这段话，试试演示里的工作方式。
 
-> Use Open Design to create a poster and weekend pass for FLUX, a Berlin music festival. Use electric blue, lime and liquid chrome.
+> 用 Open Design 做个海岛旅行首页。画上落日和帆船，再加个「查看航线」按钮。
 
-把标题拖到中间，选中蓝色背景，写下批注「Change the background to bright orange.」。然后回到对话中输入下一句。
+拖动标题，选中按钮，留下批注「只把按钮改成橙色，标题位置别动」，勾选「发送给 AI」并点击「留言并发给 AI」。收到改稿后对比两个版本，确认后再回到 Codex 对话。
 
-> Apply my comment. Keep the title where I moved it.
+> 把定稿做成网页。点击「查看航线」按钮，就能展开六天的行程。
+
+也可以试试演示里的交互看板和手机界面。
+
+> 用 Open Design 做一张音乐数据看板，能切换近 7 天、30 天和 90 天。每次切换都更新播放量和趋势线。旁边再放一张配套的手机播放器，宽 390 像素。
+
+先运行原型试试三个时间范围。回到编辑模式，拖动播放器的歌名，在封面上留下批注「把花瓣换成橙色」。再回到对话中说出下一步。
+
+> 请按批注只改播放器的花瓣，保留我调整过的歌名位置和看板交互。
 
 | 想做什么 | 在画布里怎么做 |
 | --- | --- |
 | 调整布局 | 拖文字、图片或卡片，拖标题栏移动整张画板，按住空格拖动平移视野 |
 | 试配色 | 打开画板的 Tweaks，实时调整设计提供的颜色、间距或主题参数 |
-| 和 Codex 继续改 | 选中元素写批注，告诉 Codex 读取批注并改稿。画板版本发生变化时会拒绝过期写入 |
-| 交付 | 在「分享 → 导出」保存 HTML、1×/2× PNG、合并 PDF 或整个项目的 ZIP |
+| 和 Codex 继续改 | 选中元素写批注。在支持的宿主里选择「留言并发给 AI」，收到改稿后再确认解决。切换项目时可核对当前对话的关联 |
+| 检查与切图 | 在只读副本里量尺寸、看间距，或在画布属性栏预览并导出 0.5× 到 4× 的局部 PNG、JPEG |
+| 交付 | 在「分享 → 导出」保存 HTML、1×/2× PNG、原尺寸或按 A4、Letter 分页的 PDF，或「交付选中稿（ZIP）」。交付包只含所选画板当前 HTML 和脚本，外部文件需另备。「完整项目备份（ZIP）」还含隐藏稿、原稿和批注 |
 
 支持内嵌画布的宿主可在侧栏打开。使用 CLI 时可以说「用浏览器打开 Open Design」。PNG 和 PDF 渲染需要本机有 Chrome、Chromium 或 Edge。
 

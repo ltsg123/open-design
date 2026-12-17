@@ -84,7 +84,7 @@ async function session({scene, fresh, project}) {
   return {id,scene,seed};
 }
 
-const allowed = new Set(['app_get_board','app_save_board','app_poll','app_create_project','app_export_artboard',
+const allowed = new Set(['app_get_board','app_save_board','app_project_history','app_poll','app_create_project','app_export_artboard',
   'app_export_project','app_copy_clipboard','app_copy_png','app_reveal_file']);
 async function canvasTool({name,arguments:args={}},origin) {
   if (name==='app_check_update') return {content:[],structuredContent:{latestVersion:null,recheckAfterMs:21600000}};

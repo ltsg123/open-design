@@ -78,4 +78,48 @@ export function verifyClipboardImports() {
   } finally { preview.remove(); }
   check(['templates','controls','Scripts'].every(word=>imported.importNotice?.includes(word)), 'explain the unsupported runtime');
   check(native.importNotice?.includes('Skipped 1 artboard'),'explain omitted boards');
+
+  // A 320 px board must retain its narrow styles. External dependencies stay
+  // inert and each affected board is named in the import summary.
+  const artboards = [
+    { title: 'Photo', src: '<h2>Photo</h2><img src="./hero.jpg?secret" width="120" height="70" alt="Hero">' },
+    { title: 'Mobile', w:320, src: '<style>.card{color:red}@media (max-width:480px){.card{color:blue}}</style>' +
+        '<style media="(min-width: 600px)">.card{font-size:36px}</style><h2 class="card">Hello</h2>' },
+    { title: 'Other', src: '<style>@font-face{font-family:Test;src:url(./test.woff)}' +
+        '@media screen and (min-width: 200px){h1{color:green;background-image:url(./x.png)}}' +
+        '@supports(display:grid){h1{display:grid}}</style><link rel="stylesheet" href="./base.css"><h1>Sample</h1>' },
+  ];
+  const payload = btoa(JSON.stringify({ appifact:1,kind:'design-artboards',data:{artboards} }));
+  const result = importExternalClipboard({ html:'<span data-appifact-object="' + payload + '"></span>' });
+  const [photo, mobile, other] = result.items.map(item => item.data.html);
+  const placeholder = new DOMParser().parseFromString(photo,'text/html').querySelector('img');
+  check(placeholder?.dataset.dcMissingImage === 'true' && placeholder.alt === 'Hero' &&
+    placeholder.width === 120 && placeholder.height === 70 && !placeholder.hasAttribute('src'),
+    'unavailable images retain their size and alt but no fetchable address');
+  const lone = importExternalClipboard({ html: '<img src="./missing.jpg">' });
+  check(lone.importNotice?.includes('Linked images') && lone.items[0].html.includes('data-dc-missing-image="true"') &&
+    !lone.items[0].html.includes('missing.jpg'), 'missing images in ordinary HTML fragments are also flagged');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const available = importExternalClipboard({ html: '<img src="./missing.jpg">', png });
+  check(!available.importNotice && available.items[0].html.includes(png), 'use the actual clipboard PNG when available');
+  const snippet = importExternalClipboard({ html: '<style>@media screen{body{display:none}}</style><p>Local</p>' });
+  check(snippet.importNotice?.includes('Media queries') && snippet.items[0].html === '<p>Local</p>',
+    'warn about unsupported fragment media queries without injecting global styles into existing boards');
+  check(/Photo — Linked images/.test(result.importNotice) && !result.importNotice.includes('Mobile') &&
+    ['Other', 'Custom fonts', 'Linked stylesheets', 'Some styles'].every(part => result.importNotice.includes(part)),
+    'missing resources and unsupported styles are reported on the affected boards');
+  check(!/hero\.jpg|secret|base\.css|test\.woff|x\.png/.test(photo + other + result.importNotice) &&
+    other.includes('color: green'), 'filter declarations inside media rules and omit resource addresses from notices');
+  const responsive = document.createElement('iframe');
+  responsive.width = '320';
+  document.body.append(responsive);
+  try {
+    const d = responsive.contentDocument;
+    d.documentElement.innerHTML = mobile;
+    const style = responsive.contentWindow.getComputedStyle(d.querySelector('.card'));
+    check(style.color === 'rgb(0, 0, 255)' && style.fontSize !== '36px', 'narrow media query is active');
+    responsive.width = '660';
+    void responsive.offsetWidth;
+    check(style.color === 'rgb(255, 0, 0)' && style.fontSize === '36px', 'wide stylesheet now applies');
+  } finally { responsive.remove(); }
 }

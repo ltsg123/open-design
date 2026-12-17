@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Check, Pipette, X } from 'lucide-react';
-import type { ThemeColors } from '../types/design';
+import type { TextContrast, ThemeColors } from '../types/design';
 import { CanvasTheme } from './CanvasTheme';
 import { ScreenOverlay } from './ScreenOverlay';
 
@@ -16,12 +16,37 @@ function readHex(value: string) {
   return '#' + full.toUpperCase();
 }
 
+const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const opacity = (hex: string) => hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1;
+
 function fromHex(hex: string): Color {
-  const digits = hex.slice(1);
-  const [r, g, b] = [0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16) / 255);
+  const [r, g, b] = rgb(hex);
   const v = Math.max(r, g, b), delta = v - Math.min(r, g, b);
   const sector = !delta ? 0 : v === r ? (g - b) / delta : v === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
-  return { h: (sector * 60 + 360) % 360, s: v ? delta / v : 0, v, a: digits.length === 8 ? parseInt(digits.slice(6), 16) / 255 : 1 };
+  return { h: (sector * 60 + 360) % 360, s: v ? delta / v : 0, v, a: opacity(hex) };
+}
+
+function contrastHint(color: string, context: TextContrast | null) {
+  if (!context) return <div role="status" className="mt-2 text-[#73501B]">{t("Check contrast manually")}</div>;
+  const paint = (base: number[], layer: string) => {
+    const a = opacity(layer);
+    return rgb(layer).map((c, i) => c * a + base[i] * (1 - a));
+  };
+  const luminance = (channels: number[]) => {
+    const [r, g, b] = channels.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  // Transparent frames sit on the white artboard. Composite before linearizing.
+  const paper = context.backgrounds.reduceRight(paint, [1, 1, 1]);
+  const bg = luminance(paper), fg = luminance(paint(paper, color));
+  const ratio = (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05);
+  const target = context.large ? 3 : 4.5;
+  const sufficient = ratio >= target;
+  // Never round a borderline result up to the threshold.
+  const display = (Math.floor(ratio * 100) / 100).toFixed(2);
+  return <div role="status" title={`WCAG AA ≥ ${target}:1`} className={`mt-2 tabular-nums ${sufficient ? 'text-[#386444]' : 'text-[#9D4329]'}`}>
+    {sufficient ? t("Contrast {0}:1 · Sufficient", display) : t("Contrast {0}:1 · Insufficient", display)}
+  </div>;
 }
 
 function toHex({ h, s, v, a }: Color) {
@@ -46,7 +71,8 @@ export const ColorPicker: React.FC<{
   disabled?: boolean;
   mixed?: boolean;
   emptyOutline?: boolean;
-}> = ({ value, onChange, label = t("Color"), category = 'fill', options, showLabel = false, fullWidth = false, disabled, mixed, emptyOutline }) => {
+  contrast?: TextContrast | null;
+}> = ({ value, onChange, label = t("Color"), category = 'fill', options, showLabel = false, fullWidth = false, disabled, mixed, emptyOutline, contrast }) => {
   const theme = useContext(CanvasTheme).colors;
   const selected = readHex(value) || (value === 'transparent' ? '#00000000' : null);
   const outline = emptyOutline && (!selected || (selected.length === 9 && selected.endsWith('00')));
@@ -147,6 +173,7 @@ export const ColorPicker: React.FC<{
             </div>
           </div>
         </div>}
+        {contrast !== undefined && contrastHint(toHex(color), selected && !mixed ? contrast : null)}
       </div>
     </ScreenOverlay>}
   </span>;

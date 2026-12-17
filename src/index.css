@@ -63,6 +63,11 @@
   touch-action: none;
 }
 
+[data-layer-focus]:focus-visible {
+  outline: 2px solid #925615 !important;
+  outline-offset: -2px !important;
+}
+
 /* Refined studio scrollbars */
 .studio-scroll::-webkit-scrollbar {
   width: 6px;
@@ -147,6 +152,11 @@ input[type='range'].studio-slider::-webkit-slider-thumb:hover {
   animation: pulseRing 2.2s ease-in-out infinite;
 }
 
+[data-delete-target], [data-delete-inner] [data-inner-bounds] {
+  outline: 3px solid #c93434 !important;
+  outline-offset: 3px;
+}
+
 /* Screen-space chrome: transforms belong to artboards, never to menus or controls. */
 .canvas-screen-overlay {
   color: var(--cd-ink);
@@ -210,6 +220,15 @@ input[type='range'].studio-slider::-webkit-slider-thumb:hover {
   .design-canvas-shell *, .canvas-screen-overlay * { animation: none !important; transition: none !important; }
 }
 .canvas-selection-toolbar { max-width: inherit; flex-wrap: wrap; }
+/* Keep the style icons and their accessible names when only a strip of canvas remains. */
+.canvas-compact-actions .canvas-selection-toolbar {
+  justify-content: center;
+  max-height: inherit;
+  overflow-y: auto;
+  padding-inline: 2px;
+}
+.canvas-compact-actions .canvas-selection-toolbar > span:empty,
+.canvas-compact-actions .canvas-selection-toolbar > span > button[aria-haspopup] > :not(:first-child) { display: none; }
 
 .dc-color-slider {
   display: block;
@@ -241,3 +260,6 @@ input[type='range'].studio-slider::-webkit-slider-thumb:hover {
 [data-canvas-gesture] iframe:not([data-canvas-press-source]) {
   pointer-events: none !important;
 }
+
+/* Keep file actions clear of the docked multi-selection controls. */
+body:has([data-canvas-multi-selection]) .canvas-toast { bottom: 5rem; }

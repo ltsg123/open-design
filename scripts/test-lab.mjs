@@ -54,6 +54,11 @@ try {
   // Exercise the actual nested Lab frame and the travel poster from the first scene.
   // Never write to the maintainer's pasteboard or launch a second browser.
   const app=frame+'.contentWindow';
+  await press(await innerPoint('button[aria-label="Project menu"]'));
+  await press(await innerPoint('[data-review-panel="versions"]'));
+  await waitFor(`!!${inner('dialog[open] [aria-label="Before"]')}`);
+  await press(await innerPoint('dialog[open] button[aria-label="Close"]'));
+  console.log('PASS lab: project history loads through the same local app-only tool');
   await evaluate(`(() => {
     const w=${app}, request=w.fetch;
     w.exports=0;
@@ -72,6 +77,7 @@ try {
     }});
   })()`);
   await evaluate(`${inner('button[title="Share and export"]')}.click()`);
+  await evaluate(`${inner('[data-share-tab=share]')}.click()`);
   const address=inner('[aria-label="Publishing endpoint"]');
   await waitFor(`${address}?.value==='' && ${doc}.body.innerText.includes('Local preview')`);
   assert.ok(!await evaluate(`!!${inner('[aria-label="Publishing token"]')}`));
@@ -129,6 +135,7 @@ try {
   await click(title('390 像素窄屏'));
   await waitFor(`${frame}.clientWidth===390`);
   await evaluate(`${inner('button[title="Share and export"]')}.click()`);
+  await evaluate(`${inner('[data-share-tab=share]')}.click()`);
   await waitFor(`${address}?.value==='${example}'`);
   const popover=inner('[role="dialog"][aria-label="Share and export"]');
   assert.ok(await evaluate(`${popover}.scrollWidth <= ${popover}.clientWidth`));
@@ -143,6 +150,7 @@ try {
   await count(1);
   const player=await id();
   await evaluate(`${inner('button[title="Share and export"]')}.click()`);
+  await evaluate(`${inner('[data-share-tab=share]')}.click()`);
   await waitFor(`${address}?.value===''`);
   await evaluate(`${inner('button[aria-label="Close sharing"]')}.click()`);
   console.log('PASS lab: saved address survives rejoin in a narrow view and stays isolated by project');
@@ -170,7 +178,12 @@ try {
   assert.ok(report.blocking&&report.attempted.length===1&&report.scene==='elements'&&report.version===version);
   assert.equal(report.expected,'预期结果');
   assert.deepEqual(await readFile(join(root,'feedback',report.image)),await readFile(image));
+  // Page.reload returns before the old JS context is detached. Wait for the
+  // new document so a cached history count cannot satisfy this assertion.
+  const loader=async()=> (await send('Page.getFrameTree')).frameTree.frame.loaderId;
+  const previousLoader=await loader();
   await send('Page.reload');
+  await saved(loader, value=>value && value!==previousLoader);
   await waitFor("document.querySelector('.history b')?.textContent==='1'");
   await click(q('.history'));
   await click(q('.record'));

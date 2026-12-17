@@ -137,7 +137,7 @@ try {
     const button = "Array.from(document.querySelectorAll('button')).find(node => node.textContent.trim() === 'Update now')";
     await page.waitFor('Boolean(' + button + ')');
     await page.evaluate(button + '.click()');
-    await page.waitFor("document.body.textContent.includes('Restart Codex')");
+    await page.waitFor("Array.from(document.querySelectorAll('button')).some(button => button.disabled && button.textContent.trim() === 'Restart Codex')");
     console.log('PASS browser clicked update and showed restart feedback');
   }
   // Remove the portal payload after preparation. Repeat requests must complete from the verified local version.

@@ -19,6 +19,7 @@ export type StickyListStyle = 'none' | 'bullet' | 'number';
 export type InspectorTab = 'properties' | 'code' | 'tweaks';
 
 export interface DOMTreeNode {
+  limited?: boolean;
   selector: string;
   tagName: string;
   label: string;
@@ -36,6 +37,7 @@ export type TweakValue = string | number | boolean;
 export type TweakValues = Record<string, TweakValue>;
 
 export interface TweakControl {
+  linkedBoardIds?: string[];
   /** kebab-case, maps to `--<key>` and `data-<key>` */
   key: string;
   label: string;
@@ -58,10 +60,27 @@ export interface ElementRect {
   height: number;
 }
 
+export type CommentReply = {
+  id: string;
+  by: 'person' | 'assistant';
+  text: string;
+  at: string;
+  artboardId?: string;
+  changed?: boolean;
+  before?: number;
+  after?: number;
+};
+
 export interface CanvasComment {
+  replies?: CommentReply[];
   id: string;
   number: number;
   artboardId?: string;
+  /** Native canvas object, for comments on a note, heading or shape. */
+  layerId?: string;
+  /** Position relative to the target. canvasX/Y remain the fallback for deleted targets. */
+  offset?: { x: number; y: number };
+  detached?: boolean;
   selector?: string;
   tagName?: string;
   elementText?: string;
@@ -69,6 +88,8 @@ export interface CanvasComment {
   author: string;
   createdAt: string;
   resolved: boolean;
+  /** Only the reviewer can resolve an item. No delivery record means it is still open. */
+  delivery?: 'sent' | 'failed' | 'review';
   canvasX?: number;
   canvasY?: number;
 }
@@ -103,7 +124,17 @@ export interface ArtboardLineSelection {
   end: { x: number; y: number };
 }
 
+export interface TextContrast {
+  backgrounds: string[]; // sRGB layers, nearest the text first
+  large: boolean;
+}
+
 export interface SelectedElementInfo {
+  parentLayout?: string;
+  details?: Record<string, string>;
+  overrides?: string[];
+  variables?: Record<string, string>;
+  textContrast?: TextContrast | null;
   artboardLine?: ArtboardLineSelection;
   canResizeBox?: boolean;
   memberRects?: ElementRect[];
@@ -179,7 +210,16 @@ interface CanvasLayer {
   groupPath?: string[];
 }
 
+export interface LayoutGrid {
+  visible: boolean;
+  type: 'columns' | 'rows' | 'grid';
+  count: number;
+  margin: number;
+  gap: number;
+}
+
 export interface ArtboardItem extends CanvasLayer {
+  layoutGrid?: LayoutGrid;
   id: string;
   title: string;
   fileName: string;
@@ -190,6 +230,10 @@ export interface ArtboardItem extends CanvasLayer {
   width: number;
   height: number;
   html: string;
+  /** Explicit preview grouping. Omitted means infer it from authored interactions. */
+  previewMode?: 'prototype' | 'static';
+  prototypeStart?: boolean;
+  derivedFrom?: { id: string; title: string; state: 'alternative' | 'empty' | 'loading' | 'error' };
   /** Fixed-size frame (device mockup, poster) or a fluid web page laid out at `width` */
   kind?: 'fixed' | 'page';
   /** Levers the agent declared for this artboard; empty → no Tweaks controls */
@@ -235,6 +279,9 @@ export interface StickyNoteItem extends CanvasLayer {
 
 export interface CanvasHeadingItem extends CanvasLayer {
   id: string;
+  /** Section headers keep membership independent of normal selection groups. */
+  sectionMembers?: string[];
+  collapsed?: boolean;
   /** Text-tool items use the canvas text scale. Older items use the section heading scale. */
   kind?: 'text';
   text: string;
@@ -290,7 +337,15 @@ export interface CanvasPage {
   comments: CanvasComment[];
 }
 
+export interface DesignSources {
+  version: string;
+  rules: string;
+  files: { kind: 'component' | 'style' | 'reference'; name: string; hash: string; missing?: boolean; tokens?: string[] }[];
+}
+
 export interface DesignProject {
+  designSources?: DesignSources;
+  aiGuard?: { artboardIds?: string[]; position: boolean; copy: boolean; colors: boolean };
   id: string;
   folder: string;
   title: string;

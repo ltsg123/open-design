@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { ArtboardItem, CanvasPage, DesignProject } from '../src/types/design';
 import { getProjectPages, syncProjectPages } from '../src/utils/pageHelpers';
 
@@ -28,6 +29,7 @@ interface DiskCanvasPage extends Omit<CanvasPage, 'artboards'> {
 }
 
 interface DiskBoardManifest {
+  aiGuard?: DesignProject['aiGuard'];
   schemaVersion: 4;
   revision: number;
   updatedAt: string;
@@ -36,6 +38,7 @@ interface DiskBoardManifest {
   title: string;
   canvasTitle: string;
   designSystem: string;
+  designSources?: DesignProject['designSources'];
   activePageId: string;
   pages: DiskCanvasPage[];
 }
@@ -52,6 +55,7 @@ export interface ProjectSummary {
 }
 
 export interface SaveOptions {
+  beforeContentEdit?: (previous: DesignProject) => void;
   /** Artboards whose HTML the agent wrote in this save: their agentVersion follows htmlVersion. */
   agentWrittenIds?: Set<string>;
 }
@@ -144,10 +148,12 @@ export function createBoardStore(boardsDir: string) {
     const active = pages.find((p) => p.id === raw.activePageId) || pages[0];
     return syncProjectPages({
       id: raw.id,
+      aiGuard: raw.aiGuard,
       folder: raw.folder,
       title: raw.title,
       canvasTitle: raw.canvasTitle,
       designSystem: raw.designSystem,
+      designSources: raw.designSources,
       revision: raw.revision,
       pages,
       activePageId: active.id,
@@ -172,6 +178,28 @@ export function createBoardStore(boardsDir: string) {
     const synced = syncProjectPages(project);
     const pages = getProjectPages(synced);
     const nextRevision = Math.max(prev?.revision ?? 0, project.revision || 0) + 1;
+    // Compare manifest metadata and the same hashes used below. Moving boards,
+    // switching pages and saving receipts need no extra HTML reads or snapshots.
+    const hashes = new Map<ArtboardItem, string>();
+    if (opts.beforeContentEdit && prev) {
+      const content = (page: DiskCanvasPage | CanvasPage) => [
+        page.id, page.name,
+        page.artboards.map(b => {
+          if ('htmlHash' in b) return [b.id, b.title, b.htmlHash];
+          const hash = sha1(typeof b.html === 'string' ? b.html : '');
+          hashes.set(b, hash);
+          return [b.id, b.title, hash];
+        }),
+        page.headings.map(h => [h.id, h.text]),
+        page.stickyNotes.map(n => [n.id, n.title, n.bullets]),
+        (page.shapes ?? []).map(s => s.id), (page.strokes ?? []).map(s => s.id),
+      ];
+      if (!isDeepStrictEqual(prev.pages.map(content), pages.map(content))) {
+        const previous = readBoard(project.id);
+        if (!previous || previous.revision !== prev.revision) throw Error('Project changed before checkpoint');
+        opts.beforeContentEdit(previous);
+      }
+    }
 
     const usedNames = new Set<string>();
     const keepFiles = new Set<string>();
@@ -196,7 +224,7 @@ export function createBoardStore(boardsDir: string) {
         const fileName = safeFileName(ab.fileName || `${ab.id}.html`);
         const html = typeof ab.html === 'string' ? ab.html : '';
         const baseline = typeof ab.originalHtml === 'string' && ab.originalHtml ? ab.originalHtml : html;
-        const htmlHash = sha1(html);
+        const htmlHash = hashes.get(ab) ?? sha1(html);
         const originalHash = sha1(baseline);
         const old = prevMeta.get(ab.id);
 
@@ -235,10 +263,12 @@ export function createBoardStore(boardsDir: string) {
       revision: nextRevision,
       updatedAt: new Date().toISOString(),
       id: synced.id,
+      aiGuard: synced.aiGuard,
       folder: synced.folder || 'design',
       title: synced.title,
       canvasTitle: synced.canvasTitle || synced.title,
       designSystem: synced.designSystem || '',
+      designSources: synced.designSources,
       activePageId: active.id,
       pages: diskPages,
     };

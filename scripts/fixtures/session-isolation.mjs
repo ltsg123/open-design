@@ -35,6 +35,7 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     const create = { artboards: [{ title: 'First chat', fileName: 'first.html', html: '<main>First chat</main>' }] };
     await data(first('create_artboards', create, a));
     const other = await open(second, b);
+    assert.equal(other.chatLinked, true);
     assert.notEqual(other.projectId, aId);
     assert.equal(other.artboardCount, 0);
     assert.equal((await open(first, b)).projectId, other.projectId);
@@ -46,11 +47,34 @@ export async function testSessionIsolation(bundle, appHtml, tmpRoot) {
     assert.equal((await data(first('app_poll', { projectId: aId }))).activity.projectId, aId);
     assert.equal((await data(second('app_get_board', {}))).project, null);
     assert.equal((await data(first('app_poll', {}))).activity, null);
+    // Both a thumbnail and a deliberate project switch start with a read.
+    // Only the dedicated action can change the conversation's implicit target.
+    const link = { projectId: other.projectId, expectedProjectId: aId };
+    const unlinked = { threadId: 'new-chat' };
+    assert.equal((await data(first('app_get_board', { projectId: aId }, unlinked))).chatProjectId, null);
+    assert.equal((await data(first('app_link_project', { projectId: aId, expectedProjectId: null }, unlinked))).linked, true);
+    assert.equal((await data(second('get_canvas_feedback', {}, unlinked))).projectId, aId);
+    assert.equal((await data(first('app_get_board', { projectId: other.projectId }, a))).chatProjectId, aId);
+    assert.equal((await data(first('app_poll', { projectId: other.projectId, view: {} }, a))).chatProjectId, aId);
+    assert.equal((await data(second('get_canvas_feedback', {}, a))).projectId, aId);
+    assert.ok((await first('app_link_project', link)).isError);
+    assert.ok((await first('app_link_project', { ...link, projectId: 'missing' }, a)).isError);
+    assert.equal((await data(first('app_link_project', link, a))).chatProjectId, other.projectId);
+    assert.equal((await data(second('get_canvas_feedback', {}, a))).projectId, other.projectId);
+    assert.equal((await data(second('get_canvas_feedback', { projectId: aId }, a))).projectId, aId);
+    const back = { projectId: aId, expectedProjectId: other.projectId };
+    assert.equal((await data(second('app_link_project', back, a))).chatProjectId, aId);
+    assert.equal((await data(first('app_link_project', { ...link, expectedProjectId: other.projectId }, a))).linked, false);
+    assert.equal((await data(second('get_canvas_feedback', {}, a))).projectId, aId);
+    assert.equal((await data(first('get_canvas_feedback', {}, b))).projectId, other.projectId);
+    assert.equal((await data(first('app_poll', { projectId: other.projectId }))).chatProjectId, undefined);
+    console.log('PASS preview and polling do not relink a chat, explicit linking is scoped, anonymous and stale requests cannot replace a target');
     // Deliberately re-opening a saved project remains possible in any connection.
     await data(second('open_design_canvas', { projectId: aId }, b));
     assert.equal((await open(first, b)).projectId, aId);
 
     const anonymousA = await open(first);
+    assert.equal(anonymousA.chatLinked, false);
     await data(first('create_artboards', create));
     const anonymousB = await open(first);
     assert.notEqual(anonymousA.projectId, anonymousB.projectId);

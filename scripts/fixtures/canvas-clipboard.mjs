@@ -164,7 +164,8 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   await key('z');
   await waitFor(`${count} === ${initial}`);
   const claude = (src) => {
-    const payload = { appifact:1,kind:'design-artboards',data:{artboards:[{title:'Static sample',src}]} };
+    const artboards = typeof src === 'string' ? [{title:'Static sample',src}] : src;
+    const payload = { appifact:1,kind:'design-artboards',data:{artboards} };
     const html = '<span data-appifact-object="'+Buffer.from(JSON.stringify(payload)).toString('base64')+'"></span>';
     return evaluate(`window.fixtureClipboard = [new ClipboardItem({'text/html':new Blob([${JSON.stringify(html)}],{type:'text/html'})})]`);
   };
@@ -177,6 +178,17 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   await contextAction(blank.x, blank.y, 'Paste');
   await waitFor("document.querySelector('span[role=status]')?.innerText.includes('Skipped 1 artboard')");
   assert.equal(await evaluate(count), initial,'A script-only app explains the omission without creating an empty board');
+  await claude([
+    {title:'Photo', w:320,h:180,src:'<h2>Photo</h2><img src="./hero.jpg" alt="Hero">'},
+    {title:'Mobile',dx:360,w:320,h:180,src:'<style>.card{color:red}@media(max-width:480px){.card{color:blue}}</style><h2 class="card">Hello</h2>'},
+  ]);
+  await evaluate('void window.pasteFixture()');
+  await waitFor(`${count} === ${initial+2} && document.querySelector('span[role=status]')?.innerText.includes('Photo — Linked images')`);
+  const [photo, mobile] = await evaluate('Array.from(document.querySelectorAll(\'iframe[title="Artboard"]\'), f => f.srcdoc).slice(-2)');
+  assert.ok(photo.includes('data-dc-missing-image="true"') && !photo.includes('hero.jpg'));
+  assert.ok(mobile.includes('@media') && mobile.includes('color: blue'));
+  await key('z');
+  await waitFor(`${count} === ${initial}`);
   // Shift-select two whole artboards, then paste their group at the last canvas click.
   for (const [id, modifiers] of [[source, 0], [dest, 8]]) {
     const r = await evaluate(`${selector(id, '[title="Double-click to rename artboard"]')}.getBoundingClientRect().toJSON()`);
@@ -200,6 +212,7 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   await click(blank.x, blank.y);
   await key('l', '¬', optionCommand);
   await waitFor('Boolean(window.fixtureText)');
+  await waitFor("document.body.innerText.includes('Local page edit link copied. Do not share.')");
   const pageLink = new URL(await evaluate('window.fixtureText'));
   assert.equal(pageLink.searchParams.get('project'), new URL(url).searchParams.get('project'));
   assert.ok(pageLink.searchParams.get('page'));
@@ -207,9 +220,10 @@ export async function testCanvasClipboard(browser, url, source, dest) {
   await clickElement(selector(dest, '[title="Double-click to rename artboard"]'));
   await key('l', '¬', optionCommand);
   await waitFor(`new URL(window.fixtureText).searchParams.get('artboard') === '${dest}'`);
+  await waitFor("document.body.innerText.includes('Local artboard edit link copied. Do not share.')");
   const boardLink = new URL(await evaluate('window.fixtureText'));
   boardLink.searchParams.delete('artboard');
-  assert.equal(boardLink.href, pageLink.href);
+  assert.ok(boardLink.href === pageLink.href, 'Both edit links should use the same local editor');
 
   const srcBounds = await browser.frameBounds(selector(source, 'iframe'));
   await click(srcBounds.x + srcBounds.width / 2, srcBounds.y + srcBounds.height * .12);

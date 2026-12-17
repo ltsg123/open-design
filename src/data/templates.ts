@@ -118,7 +118,7 @@ ${bodyHtml}
 }
 
 /** Placeholder artboard a person starts from by hand (Heading / A line of text / Button). */
-export function buildStarterArtboardHtml(title: string, values: TweakValues = {}): string {
+export function buildStarterArtboardHtml(title: string, values: TweakValues = {}, chinese = false): string {
   return starterDocument(
     title,
     values,
@@ -127,11 +127,11 @@ h1 { margin: 0; font-size: 56px; line-height: 1.1; letter-spacing: -0.02em; }
 p { margin: 0; font-size: 18px; color: var(--muted); max-width: 560px; }
 a.button { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: var(--radius); background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }`,
     `<main class="frame">
-  <h1>Heading</h1>
-  <p>A line of text</p>
-  <a class="button" href="#">Button</a>
+  <h1>${chinese ? '示例标题' : 'Heading'}</h1>
+  <p>${chinese ? '双击修改文字，也可以删除这张示例画板。' : 'A line of text'}</p>
+  <a class="button" href="#">${chinese ? '按钮' : 'Button'}</a>
 </main>`,
-  );
+  ).replace('<html lang="en">', chinese ? '<html lang="zh-CN">' : '<html lang="en">');
 }
 
 /** Placeholder shown before the first board loads; never written to disk. */

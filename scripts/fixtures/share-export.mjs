@@ -49,7 +49,9 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await evaluate(`window.showSaveFilePicker = undefined;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.previewLink = text; } } });`);
   await click(share);
-  await waitFor('document.querySelector(\'[role="tab"][aria-selected="true"]\')?.textContent === "Publish"');
+  await waitFor('document.querySelector(\'[role="tab"][aria-selected="true"]\')?.textContent === "Export"');
+  assert.equal(await evaluate('!!document.querySelector("#publish-endpoint")'), false);
+  await click(choice('Publish'));
   const publish = choice('Publish and copy public link');
   const address = page('input[aria-label="Publishing endpoint"]');
   const token = page('input[aria-label="Publishing token"]');
@@ -63,11 +65,13 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await fill(browser, address, endpoint);
   await click(close);
   await click(share);
+  await click(choice('Publish'));
   assert.equal(await evaluate(`${address}.value`), '');
   await fill(browser, address, endpoint);
   await click(choice('Save endpoint'));
   await click(close);
   await click(share);
+  await click(choice('Publish'));
   assert.equal(await evaluate(`${address}.value`), endpoint);
   await evaluate(`window.origStorageWrite=Storage.prototype.setItem; Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}`);
   await fill(browser, address, endpoint + '/temporary');
@@ -75,6 +79,7 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   await evaluate('Storage.prototype.setItem=window.origStorageWrite');
   await click(close);
   await click(share);
+  await click(choice('Publish'));
   assert.equal(await evaluate(`${address}.value`), endpoint + '/temporary');
   await fill(browser, token, 'bad token');
   assert.ok(await evaluate(`(${publish}).disabled`));
@@ -85,6 +90,7 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   assert.equal(await evaluate(`${token}.value`), '');
   await click(close);
   await click(share);
+  await click(choice('Publish'));
   assert.equal(await evaluate(`${address}.value`), '');
   assert.ok(await evaluate('!window.previewLink'));
   await fill(browser, address, endpoint);
@@ -127,16 +133,29 @@ export async function testShareExport(browser, url, folder, title, source, dest)
   const boardMenu = '[role="menu"][aria-label="Export artboard"]';
   await waitFor(`document.querySelectorAll('${boardMenu} button').length === 4`);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${boardMenu} button > span:first-child'), e => e.firstChild.textContent)`), ['PNG 1×', 'PNG 2×', 'PDF', 'HTML']);
-  await click(find(boardMenu + ' button', 'HTMLWeb page with its images and code (.zip)'));
+  await click(find(boardMenu + ' button', 'HTMLHTML with embedded assets (.zip)'));
   const boardFiles = unzipSync(await file('source.zip'));
   assert.ok(new TextDecoder().decode(boardFiles['source.html']).includes('Source title'));
+
+  await click(page('button[title="Export artboard · ' + dest + '"]'));
+  await waitFor(`Boolean(${find(boardMenu + ' button', 'HTML1 linked assets excluded')})`);
+  await click(page('button[title="Export artboard · ' + dest + '"]'));
+  await exportTab('Delivery ZIPChoose visible HTML artboards on this page');
+  if (!await evaluate(`(${find(picker + ' button', 'Select all')})?.disabled`)) await click(find(picker + ' button', 'Select all'));
+  await waitFor(`${page(picker)}.innerText.includes("Check Destination.")`);
+  await click(checkbox(dest));
+  await waitFor(`!${page(picker)}.innerText.includes("Check Destination.")`);
+  await click(find(picker + ' button', 'Export 1 of 2 as HTML'));
+  const delivery = unzipSync(await file(title + '-delivery.zip'));
+  assert.deepEqual(Object.keys(delivery), ['01-source.html']);
+  assert.match(new TextDecoder().decode(delivery['01-source.html']), /Source title/);
 
   const projectFolder = path.join(folder, 'project');
   await fs.mkdir(projectFolder);
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: projectFolder });
-  await exportTab('More formats and apps');
-  await click(choice('ZIP archiveProject source files and assets'));
-  const projectFiles = unzipSync(await file(path.join('project', title + '.zip')));
+  await exportTab('Backup');
+  await click(choice('Project backup (ZIP)All pages, hidden artboards, originals and comments'));
+  const projectFiles = unzipSync(await file(path.join('project', title + '-backup.zip')));
   assert.equal(JSON.parse(new TextDecoder().decode(projectFiles['project.json'])).canvasTitle, title);
 
   await send('Page.navigate', { url: pathToFileURL(path.join(folder, title + '.html')).href });
@@ -180,6 +199,7 @@ export async function testHostedExports(browser, callTool, projectId, folder) {
     await browser.waitFor(`${doc}?.body?.innerText.includes('Share fixture') && ${doc}.querySelectorAll('iframe[title="Artboard"]').length === 3`);
     await browser.evaluate("Object.defineProperty(document.querySelector('iframe').contentWindow.navigator, 'clipboard', { configurable: true, value: undefined })");
     await click(`${doc}.querySelector('button[title="Share and export"]')`);
+    await click(byText('Publish','[role=tab]'));
     const address = `${doc}.querySelector('input[aria-label="Publishing endpoint"]')`;
     assert.equal(await browser.evaluate(`${address}.value`), '');
     await fill(browser, address, endpoint);
@@ -200,9 +220,14 @@ export async function testHostedExports(browser, callTool, projectId, folder) {
     const pngs = unzipSync(await saved('Share fixture.zip'));
     assert.deepEqual(Object.keys(pngs), ['01-source.png', '02-destination.png']);
     assert.equal(Buffer.from(pngs['01-source.png']).readUInt32BE(16), 360);
-    await formats('More formats and apps');
-    await click(byText('ZIP archiveProject source files and assets', '[role=dialog] button'));
-    const project = unzipSync(await saved('Share fixture (1).zip'));
+    await formats('Delivery ZIPChoose visible HTML artboards on this page');
+    await chooseTwo();
+    await click(byText('Export 2 of 3 as HTML'));
+    const delivery = unzipSync(await saved('Share fixture-delivery.zip'));
+    assert.deepEqual(Object.keys(delivery), ['01-source.html', '02-destination.html']);
+    await formats('Backup');
+    await click(byText('Project backup (ZIP)All pages, hidden artboards, originals and comments', '[role=dialog] button'));
+    const project = unzipSync(await saved('Share fixture-backup.zip'));
     assert.equal(JSON.parse(new TextDecoder().decode(project['project.json'])).id, projectId);
   }, (name, args) => callTool(name, { ...args, projectId: args.projectId || projectId }));
   console.log('PASS embedded publishing with external fetch blocked and clipboard unavailable');

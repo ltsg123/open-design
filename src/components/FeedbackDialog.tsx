@@ -5,14 +5,17 @@ import { feedbackUrl } from '../utils/feedback';
 import { RELEASE_VERSION } from '../utils/releaseInfo';
 
 interface Props {
+  source: string;
   open: boolean;
   onClose: () => void;
   openInHost?: (url: string) => Promise<boolean>;
   saveMarkdown: (details: string) => Promise<boolean>;
 }
 
-export function FeedbackDialog({ open, onClose, openInHost, saveMarkdown }: Props) {
+export function FeedbackDialog({ source, open, onClose, openInHost, saveMarkdown }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const origin = source === 'marketplace' ? t('Codex marketplace') : source === 'zip' ? 'ZIP' :
+    source === 'lab' ? t('Local test lab') : source === 'local' ? t('Local build') : t('Source not reported');
   const [details, setDetails] = useState('');
   const [offline, setOffline] = useState(false);
   const [showAddress, setShowAddress] = useState(false);
@@ -50,7 +53,13 @@ export function FeedbackDialog({ open, onClose, openInHost, saveMarkdown }: Prop
         <h2 id="feedback-title" className="text-base font-semibold">{t("Send feedback")}</h2>
         <button type="button" aria-label={t("Close feedback")} onClick={onClose} className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-[#5E5D59] hover:bg-[#F3F2EC]"><X size={16} /></button>
       </div>
-      <p className="mt-1 text-xs text-[#5E5D59]">Open Design v{RELEASE_VERSION}</p>
+      <p className="mt-1 text-xs text-[#5E5D59]">Open Design v{RELEASE_VERSION} · {origin}</p>
+      <details className="text-xs text-[#575653] mt-1">
+        <summary className="cursor-pointer">{t("Update and verify")}</summary>
+        <p className="mt-1">{t("Update via the original installer or Codex marketplace. Restart Codex, then check this version in a new chat.")}</p>
+        <p className="mt-1">{t("For private reports, request a private contact in Support. An offline file is only saved locally.")}</p>
+        <a target="_blank" rel="noopener noreferrer" className="underline" href="https://github.com/ltsg123/open-design/blob/main/docs/support.md">{t("Support guide")}</a>
+      </details>
       <p className="mt-2 text-[13px] leading-relaxed text-[#5E5D59]">{t("GitHub issues are public. Keep private designs, secrets and customer data out of your report. You can also save feedback offline.")}</p>
       <a href={feedbackUrl.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={openForm}
         className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[#141413] px-3.5 text-[13px] font-medium text-white hover:bg-[#30302D] active:bg-black">
@@ -76,6 +85,8 @@ export function FeedbackDialog({ open, onClose, openInHost, saveMarkdown }: Prop
             className="mt-3 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium enabled:hover:bg-[#F3F2EC] disabled:cursor-default disabled:opacity-45">
             <Download size={14} /> {t("Save Markdown")}
           </button>
+          <button type="button" disabled={!!details} onClick={() => setDetails(t("Steps\nExpected\nActual\nDevice and host\nRemove links, names and secrets before sharing."))}
+            className="ml-2 text-xs underline disabled:opacity-40 cursor-pointer">{t("Use a template")}</button>
           <p role="status" className="mt-2 text-[12px] leading-relaxed text-[#5E5D59]">{status || t("You can send the saved file to the plugin maintainer.")}</p>
         </div>}
       </div>

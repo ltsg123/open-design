@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { saved } from './canvas-driver.mjs';
 
-export async function testElements({ open, data, ui }) {
+export async function testElements({ open, data, ui, size }) {
   const { q, all, frame, press, click, title, button, menu, key, replace, waitFor, evaluate, send, drag, point } = ui;
   const project = await open();
   const { created: [ab] } = await data('create_artboards', { projectId: project.projectId, artboards: [{
     title:'Styles', width:620, height:480, kind:'fixed',
     html: `<!doctype html><html><head><style>body{margin:0}main{background:#ddd;display:flex;flex-direction:column;height:480px}
       h1{margin:90px 80px 4px;font:32px Arial;color:#594;}p{font:18px Georgia;color:#415799}</style></head>
-      <body><main id="card"><h1 id="heading">Heading</h1><p>Second</p></main></body></html>`,
+      <body><main id="card"><h1 id="heading">Heading</h1><p>Second</p>
+        <img id="photo" style="position:absolute;left:200px;top:240px;width:100px;height:80px"
+          src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+      </main></body></html>`,
     tweaks:[{key:'accent',label:'Accent',editor:'color',default:'#142536',options:['#142536','#ABCDEF']},
       {key:'wide', label:'Wide',editor:'boolean',default:false}, {key:'name',label:'Name',editor:'text',default:'First'},
       {key:'space',label:'Space',editor:'int',min:0,max:20,step:1,default:2}],
@@ -21,6 +24,18 @@ export async function testElements({ open, data, ui }) {
       if (data.type === 'select' || data.type === 'edited') window.info = data.info;
     })`);
   const bar = name => q(`[role=toolbar] button[title="${name}"]`);
+  const actions = '[role=toolbar][aria-label="Selection actions"]';
+  const titles = () => evaluate(`${all(actions + ' button')}.map(b=>b.title || b.ariaLabel.split(':')[0])`);
+  const checkNarrow = async width => {
+    await size(width,760);
+    await ui.frameBounds(q(actions));
+    const covered = await evaluate(`${all(actions + ' button, aside button[title="Collapse inspector"]')}.filter(b => {
+      const r = b.getBoundingClientRect();
+      return (b.closest('[role=toolbar]') && r.right > document.querySelector('aside').getBoundingClientRect().left)
+        || !b.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+    }).map(b => b.title || b.ariaLabel)`);
+    assert.deepEqual(covered, [], 'Unreachable selection or return controls at ' + width + 'px');
+  };
   const style = (name,value) => waitFor(`window.info?.styles.${name} === ${JSON.stringify(value)}`);
   const escape = () => key('Escape');
   const enter = async (expr, value) => { await replace(expr,value); await key('Enter'); };
@@ -60,6 +75,34 @@ export async function testElements({ open, data, ui }) {
   await saved(project.read,p=>p.artboards[0].tweaks.wide && p.artboards[0].tweaks.name==='New' && p.artboards[0].html.includes('#339955'));
   await click(title('Collapse inspector'));
   console.log('PASS live Tweaks: boolean, text, theme swatch, custom color and simulated eyedropper');
+
+  await press(await point(frame(ab.id),.4,.6));
+  await waitFor("window.info?.selector === '#photo'");
+  const fullBox = ['Fill color','Border width and color','Corner radius','Padding','Lock','Add comment','Properties'];
+  assert.deepEqual(await titles(), fullBox);
+  await click(bar('Properties'));
+  await waitFor(`!!${q('aside')}`);
+  assert.deepEqual(await titles(), ['Lock','Add comment']);
+  await checkNarrow(390);
+  await lock();
+  await comment();
+  await click(title('Collapse inspector'));
+  await size();
+  await ui.frameBounds(frame(ab.id));
+  assert.deepEqual(await titles(), fullBox);
+
+  await click(title('Focus on one artboard'));
+  await click(title('Properties / Code'));
+  const single = q('iframe[title=Artboard]');
+  await ui.frameBounds(single);
+  await press(await point(single,.4,.6));
+  await waitFor(`!!${bar('Add comment')}`);
+  assert.deepEqual(await titles(), ['Lock','Add comment']);
+  await click(title('Collapse inspector'));
+  await waitFor(`!!${bar('Fill color')}`);
+  assert.deepEqual(await titles(), fullBox);
+  await click(title('View all artboards'));
+  await ui.frameBounds(frame(ab.id));
 
   const heading = () => point(frame(ab.id), .38, .22);
   await press(await heading());
@@ -112,6 +155,15 @@ export async function testElements({ open, data, ui }) {
   await lock();
   await comment();
   await click(bar('Properties'));
+  await waitFor(`!!${q('aside textarea')}`);
+  assert.deepEqual(await titles(), ['Text style','Italic','Underline','List style','Text alignment','Lock','Add comment']);
+  await checkNarrow(320);
+  await click(button('Tweaks','aside'));
+  await waitFor(`!!${bar('Text color')}`);
+  await checkNarrow(520);
+  await click(bar('Properties'));
+  await size();
+  await ui.frameBounds(q('aside'));
   await replace(q('aside textarea'),'Inspector edit');
   await waitFor("window.info.text==='Inspector edit'");
   await replace(compact('Size'),'28');
@@ -137,6 +189,7 @@ export async function testElements({ open, data, ui }) {
   await replace(field('Grow'),'2');
   await style('flexGrow','2');
   await click(button('Code','aside'));
+  await waitFor(`!!${bar('Link target')} && !!${bar('Bold')} && !!${bar('Text color')}`);
   await click(button('<h1>','aside'));
   await replace(q('aside textarea'),'<h1 id="heading">New heading</h1>');
   await click(button('Apply code changes (⌘S)'));
@@ -146,7 +199,13 @@ export async function testElements({ open, data, ui }) {
   await click(button('Properties','aside'));
   await click(button('Parent'));
   await waitFor("window.info?.selector === '#card'");
+  assert.deepEqual(await titles(), ['Lock','Add comment']);
+  await lock();
+  await comment();
   await click(title('Collapse inspector'));
+  await waitFor(`!!${bar('Fill color')}`);
+  assert.deepEqual(await titles(), fullBox);
+  console.log('PASS selection actions for text, containers and images in both views across Properties, Code, Tweaks and narrow panels');
   console.log('PASS element text styles, font/weight, emphasis, hyperlinks, lists, alignment, lock, code scope, apply and parent');
 
   await color(bar('Fill color'),'#113366');

@@ -8,14 +8,15 @@ const OverlayFamily = createContext<OverlayParent | null>(null);
 /** Only a zero-size anchor lives in the canvas world. Chrome is painted in screen pixels. */
 export const ScreenOverlay: React.FC<{
   anchorStyle: React.CSSProperties;
-  placement?: 'above' | 'below';
+  placement?: 'above' | 'below' | 'bottom';
   align?: 'start' | 'center' | 'end';
   gap?: number;
+  rightInset?: number;
   width?: number;
   className?: string;
   onClose?: () => void;
   children: React.ReactNode;
-}> = ({ anchorStyle, placement = 'above', align = 'center', gap = 10, width, className = '', onClose, children }) => {
+}> = ({ anchorStyle, placement = 'above', align = 'center', gap = 10, rightInset = 0, width, className = '', onClose, children }) => {
   const parent = useContext(OverlayFamily);
   const id = useId();
   const layer = useRef<OverlayParent>({ family: parent?.family || id, path: parent ? `${parent.path} ${id}` : id, reposition: new Set() }).current;
@@ -32,7 +33,7 @@ export const ScreenOverlay: React.FC<{
     const a = anchor.getBoundingClientRect();
     const boundary = anchor.closest('.canvas-viewport, .design-canvas-shell')?.getBoundingClientRect();
     const left = Math.max(8, (boundary?.left ?? 0) + 8);
-    const right = Math.min(window.innerWidth - 8, (boundary?.right ?? window.innerWidth) - 8);
+    const right = Math.min(window.innerWidth - 8, (boundary?.right ?? window.innerWidth) - rightInset - 8);
     const isCanvas = Boolean(anchor.closest('.canvas-viewport'));
     const top = Math.max(8, (boundary?.top ?? 0) + (isCanvas ? 64 : 8));
     const bottom = Math.min(window.innerHeight - 8, (boundary?.bottom ?? window.innerHeight) - 8);
@@ -44,6 +45,11 @@ export const ScreenOverlay: React.FC<{
     let y = placement === 'above' ? a.top - height - gap : a.bottom + gap;
     if (placement === 'above' && y < top && a.bottom + gap + height <= bottom) y = a.bottom + gap;
     if (placement === 'below' && y + height > bottom && a.top - gap - height >= top) y = a.top - gap - height;
+    if (placement === 'bottom') {
+      // Keep collective actions stationary while the user adds neighbours to a selection.
+      x = (left + right - width) / 2;
+      y = bottom - height - gap;
+    }
     x = Math.max(left, Math.min(right - width, x));
     y = Math.max(top, Math.min(bottom - height, y));
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -79,11 +85,13 @@ export const ScreenOverlay: React.FC<{
       if (!inSubtree && !inTrigger) closeRef.current?.();
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !closeRef.current) return;
+      if (e.key !== 'Escape' || !closeRef.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('dialog[open], [data-export-picker]') ||
+          (e.target instanceof Element && e.target.matches('[data-canvas-rename]'))) return;
       const familyLayers = Array.from(document.querySelectorAll<HTMLElement>('[data-overlay-family]')).filter((el) => el.getAttribute('data-overlay-family') === layer.family);
       if (familyLayers.at(-1) !== panelRef.current) return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       closeRef.current();
     };
     document.addEventListener('pointerdown', outside, true);
@@ -103,6 +111,7 @@ export const ScreenOverlay: React.FC<{
     {createPortal(<OverlayFamily.Provider value={layer}><div
       ref={panelRef}
       data-overlay-family={layer.family}
+      data-canvas-popup={onClose ? '' : undefined}
       data-overlay-path={layer.path}
       className={`canvas-screen-overlay ${className}`}
       style={{ position: 'fixed', width: width ?? 'max-content', zIndex: 60, visibility: 'hidden' }}

@@ -2,7 +2,6 @@ import { verifyClipboardImports } from './import-clipboard.js';
 import { artboardRuntime } from '../../src/utils/artboardFrame';
 
 const loadId = 'fixture';
-artboardRuntime({ loadId, mode: 'inspect', hasScripts: false });
 
 function response(type, action) {
   return new Promise((resolve) => {
@@ -32,6 +31,12 @@ function sameBounds(node, expected) {
 }
 
 async function verify() {
+  // A host can mount a document before its canvas pane becomes visible.
+  document.body.hidden = true;
+  const firstLoad = await response('ready', () => artboardRuntime({ loadId, mode: 'inspect', hasScripts: false }));
+  check(firstLoad.theme.textStyles.length === 0, 'No rendered text styles while hidden');
+  const visible = await response('theme', () => { document.body.hidden = false; });
+  check(visible.theme.textStyles.some(style => style.styles.fontSize === '19px'), 'Read theme when visible');
   verifyClipboardImports();
   const first = document.querySelector('#first');
   const second = document.querySelector('#second');

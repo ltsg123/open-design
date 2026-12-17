@@ -1,8 +1,9 @@
 import { setArtboardLineGeometry, type artboardLineGeometry } from './artboardLine';
+import { renderClipboardSvg } from './renderClipboardSvg';
 import { serializeDomToSvg } from './clipboardSvg';
 import type { ExternalClipboardData } from './importClipboard';
 import { EDITMODE_REGEX } from '../data/templates';
-import type { ArtboardLineSelection, ArtboardTheme, ElementRect, ThemeTextStyle } from '../types/design';
+import type { ArtboardLineSelection, ArtboardTheme, ElementRect, TextContrast, ThemeTextStyle } from '../types/design';
 
 /**
  * Each artboard is its own document in `<iframe sandbox="allow-scripts" srcdoc>`: an opaque origin, so
@@ -53,6 +54,25 @@ function isJsScript(el: Element): boolean {
   return JS_SCRIPT_TYPES.has((el.getAttribute('type') || '').trim().toLowerCase());
 }
 
+/** Inspect inert markup only. Data scripts and links to external sites are not interactions. */
+export function previewModeFor(html: string, override?: 'prototype' | 'static'): 'prototype' | 'static' {
+  if (override === 'prototype' || override === 'static') return override;
+  const doc = document.implementation.createHTMLDocument('');
+  doc.documentElement.innerHTML = html;
+  if (doc.querySelector('[data-dc-link]:not([data-dc-link=""]),a[href^="#"]:not([href="#"]),details,' +
+      'input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),select:not(:disabled),' +
+      '.pill-btn,.tab-btn,.billing-btn,.step,[role="tab"]')) return 'prototype';
+  for (const script of doc.querySelectorAll('script')) {
+    if (isJsScript(script) && (script.getAttribute('src') || script.textContent?.trim())) return 'prototype';
+  }
+  if (/\son[a-z]+\s*=/i.test(html)) {
+    for (const node of doc.querySelectorAll('*')) {
+      if (Array.from(node.attributes).some(attr => /^on[a-z]+$/i.test(attr.name) && attr.value.trim())) return 'prototype';
+    }
+  }
+  return 'static';
+}
+
 /** Make author scripts and inline handlers inert; the runtime restores them when serializing. */
 function neutralize(root: Element): void {
   root.querySelectorAll('script').forEach((sc) => {
@@ -81,16 +101,16 @@ function scriptText(code: string): string {
   return code.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 }
 
-export function buildArtboardSrcdoc(html: string, loadId: string, mode: ArtboardMode): string {
+export function buildArtboardSrcdoc(html: string, loadId: string, mode: ArtboardMode, measureContent = false): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const hasScripts = Array.from(doc.querySelectorAll('script')).some(
     (sc) => isJsScript(sc) && !sc.getAttribute('src') && Boolean(sc.textContent?.trim()),
   );
   if (mode !== 'play') neutralize(doc.documentElement);
 
-  const config: RuntimeConfig = { loadId, mode, hasScripts };
+  const config: RuntimeConfig = { loadId, mode, hasScripts, measureContent };
   const runtime = doc.createElement('script');
-  runtime.textContent = scriptText(`(${artboardRuntime.toString()})(${JSON.stringify(config)}, ${renewFragmentIds.toString()}, ${serializeDomToSvg.toString()}, ${clipboardEventData.toString()}, ${setArtboardLineGeometry.toString()});`);
+  runtime.textContent = scriptText(`(${artboardRuntime.toString()})(${JSON.stringify(config)}, ${renewFragmentIds.toString()}, ${serializeDomToSvg.toString()}, ${clipboardEventData.toString()}, ${setArtboardLineGeometry.toString()}, ${renderClipboardSvg.toString()});`);
   doc.head.prepend(runtime);
   const style = doc.createElement('style');
   style.textContent = RUNTIME_CSS;
@@ -176,6 +196,7 @@ export function tweakDelta(prevHtml: string, nextHtml: string): TweakDelta | nul
 /* ───────────────────────── protocol ───────────────────────── */
 
 export interface RuntimeConfig {
+  measureContent?: boolean;
   loadId: string;
   mode: ArtboardMode;
   hasScripts: boolean;
@@ -183,6 +204,11 @@ export interface RuntimeConfig {
 
 /** Element info as the frame measures it; rect is in the artboard's own CSS pixels. */
 export interface FrameElementInfo {
+  parentLayout?: string;
+  details?: Record<string, string>;
+  overrides?: string[];
+  variables?: Record<string, string>;
+  textContrast?: TextContrast | null;
   artboardLine?: ArtboardLineSelection;
   canResizeBox: boolean;
   selectors: string[];
@@ -212,6 +238,7 @@ export interface FrameElementInfo {
 }
 
 export interface FrameTreeNode {
+  limited?: boolean;
   selector: string;
   tagName: string;
   label: string;
@@ -272,14 +299,20 @@ export type FrameCommand =
   | { name: 'swapFillStroke'; args: [] }
   | { name: 'scale'; args: [number, 'preview' | 'commit' | 'cancel', ScaleOffset?] };
 
+export type CommentTarget = { id: string; selector: string; tagName?: string };
+export type CommentPosition = { id: string; point: { x: number; y: number } | null; selector?: string };
+
 /** Canvas → frame */
+export type VisibleText = { selector: string; child: number; text: string; selected: boolean };
 export type ToFrameMessage =
+  | { type: 'readText' }
+  | { type: 'watchComments'; targets: CommentTarget[] }
   | { type: 'settleEdits'; request: number }
   | { type: 'restoreBody'; html: string; selectors: string[] }
   | { type: 'renderSvg'; request: number; wholeBoard: boolean }
   | { type: 'mode'; mode: ArtboardMode }
   | { type: 'boardDrag'; enabled: boolean }
-  | { type: 'inspectPoint'; x: number; y: number }
+  | { type: 'inspectPoint'; menu?: boolean; x: number; y: number }
   | { type: 'inspectDrag'; phase: 'start' | 'move' | 'commit' | 'cancel'; pointer: number; x: number; y: number }
   | ({ type: 'tweaks' } & TweakDelta)
   | ({ type: 'cmd' } & FrameCommand)
@@ -310,6 +343,7 @@ export interface ForwardedEvent {
 
 /** Frame → canvas */
 export type FromFrameMessage =
+  | { type: 'visibleText'; runs: VisibleText[] }
   | { type: 'editsSettled'; request: number }
   | { type: 'restored'; tree: FrameTreeNode[]; theme: ArtboardTheme }
   | { type: 'renderedSvg'; request: number; svg: string | null }
@@ -321,7 +355,8 @@ export type FromFrameMessage =
   | { type: 'ready'; tree: FrameTreeNode[]; theme: ArtboardTheme }
   | { type: 'theme'; theme: ArtboardTheme }
   | { type: 'select'; info: FrameElementInfo | null }
-  | { type: 'edited'; editGroup?: number; bodyHtml: string; tree: FrameTreeNode[]; info: FrameElementInfo | null }
+  | { type: 'commentPositions'; positions: CommentPosition[] }
+  | { type: 'edited'; editGroup?: number; bodyHtml: string; tree: FrameTreeNode[]; info: FrameElementInfo | null; positions: CommentPosition[] }
   | { type: 'navigate'; id: string }
   | { type: 'contextmenu'; info: FrameElementInfo | null; clientX: number; clientY: number }
   | ({ type: 'event' } & ForwardedEvent);
@@ -332,7 +367,7 @@ export type FromFrameMessage =
  * Injected into the srcdoc as source text via `toString()`: it must not reference anything outside
  * its own body (no imports, no module constants).
  */
-export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds, svgFor = serializeDomToSvg, readPaste = clipboardEventData, setLineGeometry = setArtboardLineGeometry): void {
+export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds, svgFor = serializeDomToSvg, readPaste = clipboardEventData, setLineGeometry = setArtboardLineGeometry, renderCopy = renderClipboardSvg): void {
   const host = window.parent;
   const root = document.documentElement;
   const EDITMODE = /\/\*EDITMODE-BEGIN\*\/[\s\S]*?\/\*EDITMODE-END\*\//;
@@ -391,12 +426,12 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
       out.unshift(lbl);
       cur = cur.parentElement;
     }
-    return out.slice(-4);
+    return out;
   };
 
   const buildTree = (): FrameTreeNode[] => {
     const walk = (el: Element, depth: number): FrameTreeNode[] => {
-      if (depth > 4 || el instanceof SVGSVGElement) return [];
+      if (depth > 20 || el instanceof SVGSVGElement) return [];
       const nodes: FrameTreeNode[] = [];
       for (const child of Array.from(el.children)) {
         if (!isCanvasNode(child)) continue;
@@ -410,7 +445,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
           roleLabel = child.dataset.dcLine === 'line' ? 'Line' : 'Arrow';
         } else if (cs.display.includes('grid')) roleLabel = 'Grid';
         else if (cs.display.includes('flex')) roleLabel = cs.flexDirection === 'column' ? 'Column' : 'Row';
-        else if (['h1', 'h2', 'h3', 'h4', 'p', 'span', 'button', 'a'].includes(tag)) {
+        else if (!child.childElementCount || ['h1', 'h2', 'h3', 'h4', 'p', 'span', 'button', 'a'].includes(tag)) {
           const snippet = (child.textContent || '').trim().slice(0, 18);
           roleLabel = snippet ? `${tag} “${snippet}”` : tag;
         }
@@ -418,6 +453,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
           selector: selectorOf(child),
           tagName: tag,
           label: cls ? `${roleLabel} .${cls}` : roleLabel,
+          limited: child.childElementCount > 0 && (depth >= 20 || child instanceof SVGSVGElement),
           className: cls,
           children: walk(child, depth + 1),
         });
@@ -568,6 +604,12 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     return !PURE_TEXT.includes(el.tagName) && el.tagName !== 'BUTTON';
   };
 
+  const edges = ['top', 'right', 'bottom', 'left'];
+  const details = [
+    'gap', 'background-color', 'overflow-x', 'overflow-y', 'aspect-ratio',
+    ...['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(c => 'border-' + c + '-radius'),
+    ...edges.flatMap(side => ['padding-' + side, 'margin-' + side, ...['width', 'style', 'color'].map(k => 'border-' + side + '-' + k)]),
+  ];
   const info = (el: CanvasNode): Omit<FrameElementInfo, 'selectors' | 'mixedStyles' | 'isGroup' | 'canGroup' | 'canUngroup' | 'canMoveFirst' | 'canMoveLast'> => {
     const r = el.getBoundingClientRect();
     const shaft = el instanceof SVGSVGElement && (el.dataset.dcLine === 'line' || el.dataset.dcLine === 'arrow')
@@ -584,6 +626,10 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     return {
       selector: selectorOf(el),
       canResizeBox: canResizeBox(el, cs),
+      parentLayout: el.parentElement && el.parentElement !== body() ? getComputedStyle(el.parentElement).display : undefined,
+      details: Object.fromEntries(details.map(key => [key, cs.getPropertyValue(key)])),
+      overrides: details.filter(key => s.getPropertyValue(key)),
+      variables: selection.length === 1 ? Object.fromEntries(Array.from(cs).filter(k => k.startsWith('--')).map(k => [k, cs.getPropertyValue(k).trim()])) : undefined,
       breadcrumb: breadcrumbOf(el),
       artboardLine: el instanceof SVGSVGElement && matrix && shaft && matrix.a * matrix.d !== matrix.b * matrix.c ? {
         kind: el.dataset.dcLine === 'arrow' ? 'arrow' : 'line',
@@ -890,6 +936,43 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     });
   };
 
+  // CSS colors can only describe unobstructed text. A null result asks the
+  // picker to defer to the reviewer instead of guessing from a single pixel.
+  const textContrast = (el: CanvasNode): TextContrast | null => {
+    // A hard line break adds no differently styled glyphs.
+    if (!(el instanceof HTMLElement) || Array.from(el.children).some(child => child.tagName !== 'BR')) return null;
+    const style = getComputedStyle(el);
+    if (style.textShadow !== 'none' || style.webkitTextFillColor !== style.color || parseFloat(style.webkitTextStrokeWidth)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    if (!text.width || !text.height) return null;
+    const backgrounds: string[] = [];
+    let opaque = false;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const cs = getComputedStyle(node);
+      if (cs.opacity !== '1' || cs.mixBlendMode !== 'normal' || cs.filter !== 'none' ||
+          cs.backdropFilter !== 'none' || cs.maskImage !== 'none' || cs.boxShadow.includes('inset') ||
+          ['::before', '::after'].some(pseudo => getComputedStyle(node!, pseudo).content !== 'none')) return null;
+      // Hit testing alone misses decorative siblings with pointer-events:none.
+      for (const other of node.parentElement?.children ?? []) {
+        if (other === node) continue;
+        const box = other.getBoundingClientRect();
+        if (box.width && box.height && box.left < text.right && box.right > text.left &&
+            box.top < text.bottom && box.bottom > text.top) return null;
+      }
+      if (opaque) continue;
+      if (cs.backgroundImage !== 'none' || cs.backgroundClip === 'text') return null;
+      const color = hex(cs.backgroundColor);
+      if (!/^#[\da-f]{6}([\da-f]{2})?$/i.test(color)) return null;
+      if (color.length === 9 && color.endsWith('00')) continue;
+      backgrounds.push(color);
+      opaque = color.length === 7;
+    }
+    const size = parseFloat(style.fontSize);
+    return { backgrounds, large: size >= 24 || (size >= 14 * 96 / 72 && Number(style.fontWeight) >= 700) };
+  };
+
   const currentInfo = (): FrameElementInfo | null => {
     const nodes = selection.filter((node) => node.isConnected);
     if (!nodes.length) return null;
@@ -908,9 +991,14 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
       canGroup: true,
       canUngroup: Boolean(topGroup) || nodes.some(canUnwrap),
     };
-    if (items.length === 1) return result;
+    if (items.length === 1) {
+      if (!result.isContainer && result.text.trim()) result.textContrast = textContrast(nodes[0]);
+      return result;
+    }
     result.canResizeBox = false;
     result.mixedStyles = Object.keys(primary.styles).filter((key) => items.some((item) => item.styles[key] !== primary.styles[key]));
+    result.mixedStyles.push(...details.filter(key => items.some(item => item.details?.[key] !== primary.details?.[key])));
+    result.overrides = Array.from(new Set(items.flatMap(item => item.overrides || [])));
     const left = Math.min(...items.map(({ rect }) => rect.left));
     const top = Math.min(...items.map(({ rect }) => rect.top));
     result.rect = {
@@ -950,8 +1038,26 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     else select([...selection.filter((node) => !targets.some((target) => node.contains(target) || target.contains(node))), ...targets]);
   };
 
+  // Keep the actual node while editing. Re-querying an nth-of-type selector
+  // after deleting the node can incorrectly attach the pin to its next sibling.
+  let watched: { id: string; node: Element | null }[] = [];
+  const watchComments = (targets: CommentTarget[]) => {
+    watched = targets.map(({ id, selector, tagName }) => {
+      let node: Element | null = null;
+      try {
+        const hits = body().querySelectorAll(selector);
+        if (hits.length === 1 && (!tagName || hits[0].localName === tagName.toLowerCase())) node = hits[0];
+      } catch { /* A selector saved by an earlier version can be invalid. */ }
+      return { id, node };
+    });
+  };
+  const commentPositions = (): CommentPosition[] => watched.map(({ id, node }) => {
+    if (!node?.isConnected) return { id, point: null };
+    const r = node.getBoundingClientRect();
+    return { id, selector: selectorOf(node), point: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
+  });
   const edited = (editGroup?: number) => {
-    post('edited', { editGroup, bodyHtml: serializeBody(), tree: buildTree(), info: currentInfo() });
+    post('edited', { editGroup, bodyHtml: serializeBody(), tree: buildTree(), info: currentInfo(), positions: commentPositions() });
   };
 
   // Inset probes account for rotated or scaled containing blocks. Always apply the
@@ -1174,7 +1280,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     editing = el;
     const before = el.innerHTML;
     const onKey = (ke: KeyboardEvent) => {
-      if (ke.key !== 'Escape' || ke.isComposing) return;
+      if (ke.key !== 'Escape' || ke.isComposing || ke.keyCode === 229) return;
       ke.preventDefault();
       ke.stopPropagation();
       el.blur();
@@ -1298,7 +1404,12 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
       }
       case 'updateStyle': {
         if (!el) return;
-        for (const node of selection) Object.assign(node.style, args[0] as Record<string, string>);
+        for (const node of selection) {
+          for (const [property, value] of Object.entries(args[0] as Record<string, string>)) {
+            if (property.includes('-')) node.style.setProperty(property, value);
+            else Object.assign(node.style, { [property]: value });
+          }
+        }
         edited(typeof args[1] === 'number' ? args[1] : undefined);
         return;
       }
@@ -1622,7 +1733,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
   window.addEventListener('paste', (event) => {
-    if (mode !== 'inspect' || isEditable(event.target) || !event.clipboardData) return;
+    if (mode !== 'inspect' || event.defaultPrevented || isEditable(event.target) || !event.clipboardData) return;
     event.preventDefault();
     void readPaste(event.clipboardData).then(data => post('pasteClipboard', { data }));
   });
@@ -1841,10 +1952,11 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
     window.addEventListener(
       kind,
       (e) => {
-        if (mode === 'thumbnail' || isEditable(e.target)) return;
+        if (mode === 'thumbnail' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || isEditable(e.target)) return;
         if (mode === 'play') {
           // Playback owns its keyboard. Escape and canvas zoom still belong to the surrounding view.
-          if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && ['=', '+', '-', '0'].includes(e.key))) forward(kind, e);
+          if (e.key === 'F6') e.preventDefault();
+          if (e.key === 'F6' || e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && ['=', '+', '-', '0'].includes(e.key))) forward(kind, e);
           return;
         }
         if (kind === 'keydown' && e.key === 'Escape' && elementDrag) {
@@ -1870,6 +1982,11 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
                 return;
               }
             }
+            if (e.key === 'Enter' && e.shiftKey) {
+              e.preventDefault();
+              if (active.parentElement !== body() && isCanvasNode(active.parentElement)) select([active.parentElement]);
+              return;
+            }
             if (e.key === 'Enter' && !e.shiftKey && selection.length === 1 && active.dataset.dcLocked !== 'true') {
               e.preventDefault();
               if (canEditText(active)) startEdit(active);
@@ -1882,7 +1999,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
           }
           if (!command && !e.altKey && (selection.length || boardDragEnabled) &&
               ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.preventDefault();
-          if (e.code === 'Space' || (command && ['a', 'c', 'd', 'g', 'l', 'x', 'z', '0', '-', '=', '+'].includes(key))) e.preventDefault();
+          if (e.key === 'F6' || e.code === 'Space' || (command && ['a', 'c', 'd', 'f', 'g', 'l', 'x', 'z', '0', '-', '=', '+'].includes(key))) e.preventDefault();
         }
         forward(kind, e);
       },
@@ -1901,11 +2018,43 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
   window.addEventListener('resize', measureSelection);
   window.addEventListener('scroll', measureSelection, true);
 
+  let commentFrame = 0;
+  const measureComments = () => {
+    if (mode === 'play' || !watched.length || commentFrame) return;
+    commentFrame = requestAnimationFrame(() => {
+      commentFrame = 0;
+      if (watched.length) post('commentPositions', { positions: commentPositions() });
+    });
+  };
+  window.addEventListener('scroll', measureComments, true);
+  window.addEventListener('resize', measureComments);
+  document.fonts?.addEventListener('loadingdone', measureComments);
+
   window.addEventListener('message', (e) => {
     if (e.source !== host) return;
     const d = e.data as (ToFrameMessage & { dc?: string }) | null;
     if (!d || typeof d !== 'object' || d.dc !== cfg.loadId) return;
-    if (d.type === 'mode') setMode(d.mode);
+    if (d.type === 'readText' && mode === 'inspect') {
+      // Ask the rendered document instead of guessing which text survives its CSS and media queries.
+      const runs: VisibleText[] = [];
+      const walk = document.createTreeWalker(body(), NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const el = node.parentElement, text = node.textContent;
+        if (!el || !text?.trim() || el.closest('script,style,noscript,template,[hidden],[data-dc-locked="true"],textarea,[data-dc-slot]')) continue;
+        if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+        range.selectNodeContents(node);
+        if (!range.getClientRects().length) continue;
+        runs.push({ selector: selectorOf(el), child: Array.prototype.indexOf.call(el.childNodes, node), text,
+          selected: selection.some(item => item.contains(node)) });
+      }
+      post('visibleText', { runs });
+    }
+    else if (d.type === 'watchComments' && mode !== 'play') {
+      watchComments(d.targets);
+      measureComments();
+    }
+    else if (d.type === 'mode') setMode(d.mode);
     else if (d.type === 'restoreBody' && mode !== 'play') {
       // Keep the same browsing context, scroll position and stylesheet. Replace
       // the inert contents in one task, without reporting a new undoable edit.
@@ -1921,20 +2070,15 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
       if (mode === 'inspect') run('select', [d.selectors, true]);
     }
     else if (d.type === 'renderSvg' && mode !== 'play') {
-      let svg: string | null = null;
-      try {
-        svg = d.wholeBoard ? svgFor([body()], 1, { x: 0, y: 0,
-          width: Math.max(innerWidth, root.scrollWidth),
-          height: Math.max(innerHeight, root.scrollHeight, body().scrollHeight) })
-          : svgFor(inDocumentOrder(selection));
-      } catch { /* Unsupported paint has the same explicit failure as a null result. */ }
-      post('renderedSvg', { request: d.request, svg });
+      const selected = d.wholeBoard ? [body()] : inDocumentOrder(selection);
+      void renderCopy(selected, d.wholeBoard, svgFor).catch(() => null)
+        .then(svg => post('renderedSvg', { request: d.request, svg }));
     }
     else if (d.type === 'measureSelection') measureSelection();
     else if (d.type === 'tweaks') applyTweaks(d.block, d.attrs || {}, d.removed || []);
     else if (d.type === 'boardDrag') boardDragEnabled = d.enabled;
     else if (d.type === 'inspectPoint' && mode === 'inspect') {
-      document.elementFromPoint(d.x, d.y)?.dispatchEvent(new MouseEvent('click', {
+      document.elementFromPoint(d.x, d.y)?.dispatchEvent(new MouseEvent(d.menu ? 'contextmenu' : 'click', {
         clientX: d.x, clientY: d.y, bubbles: true, cancelable: true,
       }));
     } else if (d.type === 'inspectDrag' && mode === 'inspect') {
@@ -1983,6 +2127,7 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
   let originFrame = 0;
   const reportOrigin = () => {
     originFrame = 0;
+    measureComments();
     if (!innerWidth || !innerHeight) return;
     const probe = document.createElement('span');
     probe.style.cssText = 'all:initial!important;position:absolute!important;left:0!important;top:0!important;width:0!important;height:0!important;visibility:hidden!important';
@@ -1995,13 +2140,48 @@ export function artboardRuntime(cfg: RuntimeConfig, renewIds = renewFragmentIds,
   window.addEventListener('resize', scheduleOrigin);
   window.addEventListener('scroll', scheduleOrigin);
   const ready = () => {
+    if (cfg.measureContent) {
+      // Isolated static copy, with a fixed reference viewport. Never observe
+      // the board we're resizing or include viewport-attached decorations.
+      for (const node of body().querySelectorAll<HTMLElement>('*')) {
+        if (getComputedStyle(node).position === 'fixed') node.style.setProperty('display', 'none', 'important');
+      }
+      for (const img of document.images) img.loading = 'eager';
+      const measure = async () => {
+        if (document.readyState !== 'complete') await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
+        void body().offsetHeight;
+        await Promise.all([document.fonts.ready, ...Array.from(document.images, img => img.decode().catch(() => {}))]);
+        post('contentHeight', { height: Math.max(root.scrollHeight, body().scrollHeight, body().offsetHeight) });
+      };
+      void measure();
+      return;
+    }
     // The host can mount an artboard while its iframe still has a zero-sized viewport.
-    const observer = new ResizeObserver(scheduleOrigin);
+    const theme = readTheme();
+    let needsLayout = !theme.textStyles.length;
+    const observer = new ResizeObserver(() => {
+      scheduleOrigin();
+      // A hidden pane can report ready before its first usable layout.
+      // Only rescan once, and only when the initial text presets were empty.
+      if (needsLayout && innerWidth && innerHeight && body().getClientRects().length) {
+        needsLayout = false;
+        const visible = readTheme();
+        if (visible.textStyles.length) post('theme', { theme: visible });
+      }
+    });
     observer.observe(root);
     observer.observe(body());
     reportOrigin();
-    post('ready', { tree: buildTree(), theme: readTheme() });
+    post('ready', { tree: buildTree(), theme });
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });
-  else ready();
+  // The temporary measuring frame can finish loading before the host gives it
+  // a viewport. Wait for layout so a zero measurement cannot shrink a long page.
+  // BoardLayout removes the frame on timeout, cancelling any pending frame.
+  const measureAfterLayout = () => {
+    if (innerWidth && innerHeight && body().getClientRects().length) ready();
+    else requestAnimationFrame(measureAfterLayout);
+  };
+  const onReady = cfg.measureContent ? () => requestAnimationFrame(measureAfterLayout) : ready;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady, { once: true });
+  else onReady();
 }

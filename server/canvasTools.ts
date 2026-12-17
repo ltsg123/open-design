@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { checkpoint, projectHistory } from './projectHistory';
+import { blockedEdit } from './protectEdits';
+import type { HistoryCommand } from '../src/types/review';
 import { isDeepStrictEqual } from 'node:util';
 import {
   ArtboardItem,
@@ -13,7 +16,7 @@ import {
   TweakValues,
 } from '../src/types/design';
 import { stickyPalette } from '../src/utils/stickyColors';
-import { getProjectPages, syncProjectPages } from '../src/utils/pageHelpers';
+import { commentTarget, getProjectPages, syncProjectPages } from '../src/utils/pageHelpers';
 import { publishPreview } from './previewPublisher';
 import { EDITMODE_REGEX, TWEAK_KEY_PATTERN, buildStarterArtboardHtml, resolveTweakValues, syncTweaksIntoHtml, STARTER_TWEAK_CONTROLS } from '../src/data/templates';
 import { createUpdateChecker } from './updateCheck';
@@ -146,7 +149,8 @@ export const TOOL_DEFINITIONS = [
     name: 'open_design_canvas',
     title: 'Open Design',
     description:
-      'Open or resume the Open Design side panel when the user requests a canvas. Reuse the returned projectId for work on that canvas. Writes refresh the view automatically.',
+      'Open or resume Open Design when the user requests a canvas or a visual draft of a website, app screen, dashboard or prototype (e.g. “设计一个首页”), even without naming Open Design. ' +
+      'Skip architecture, database, API, code-only and advice-only requests. Respect explicit tool choices. For existing canvas edits, check get_canvas_feedback first. If the subject of “设计” is unclear, ask what to design.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -162,7 +166,7 @@ export const TOOL_DEFINITIONS = [
     name: 'create_artboards',
     title: 'Create artboards',
     description:
-      'Display the requested HTML artboards in Open Design, preserving the design and its dimensions. Each call adds a row of up to six boards.',
+      'Create a new visual design in Open Design from HTML. Use after open_design_canvas for new screens or requested alternatives. Each call adds up to six boards. For revisions use update_artboard.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -198,7 +202,7 @@ export const TOOL_DEFINITIONS = [
     name: 'update_artboard',
     title: 'Update artboard',
     description:
-      'Apply only requested changes to one Open Design artboard. Preserve the rest of the design and manual edits. HTML replacement requires baseVersion from read_artboard.',
+      'Revise the existing Open Design artboard in place for visual follow-ups like “再清爽一点” or “make the title larger”. Preserve unrelated content and manual edits. HTML replacement requires baseVersion from read_artboard.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -220,7 +224,11 @@ export const TOOL_DEFINITIONS = [
             required: ['key', 'value'],
           },
         },
-        summary: { type: 'string', description: 'One line on what changed.' },
+        addressedCommentIds: {
+          type: 'array', items: { type: 'string' },
+          description: 'IDs of open comments on this artboard specifically addressed by this update. Marks them ready for human review, never resolved.',
+        },
+        summary: { type: 'string', description: 'One line on what changed, or the actual reason for no change. Posted as a reply to addressedCommentIds.' },
       },
       required: ['artboardId', 'summary'],
     },
@@ -245,7 +253,8 @@ export const TOOL_DEFINITIONS = [
     name: 'get_canvas_feedback',
     title: 'Get canvas feedback',
     description:
-      'Read the current selection, open comments, manual edit status, tweak values and sticky notes for an Open Design canvas.',
+      'For visual edits in a design conversation, including “把按钮改成蓝色” or “重新设计一下”, check the current artboards, selection, comments, manual edits, tweaks and notes here. ' +
+      'If chatLinked, omit projectId to follow the current chat. Otherwise reuse the returned ID. A user-specified target takes precedence. Clarify ambiguous targets before editing.',
     inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } },
     annotations: READ_ONLY,
   },
@@ -258,6 +267,16 @@ export const TOOL_DEFINITIONS = [
   },
 
   // --- App-only tools: called by the canvas UI, hidden from the model ---
+  {
+    name: 'app_project_history',
+    description: 'App-only: local checkpoints, review, project duplication and handoff.',
+    inputSchema: {
+      type: 'object',
+      properties: { projectId: { type: 'string' }, command: { type: 'object' } },
+      required: ['projectId', 'command'],
+    },
+    _meta: APP_ONLY,
+  },
   {
     name: 'app_check_update',
     description: 'App-only: check the Open Design download site for a newer stable version.',
@@ -279,6 +298,17 @@ export const TOOL_DEFINITIONS = [
     _meta: APP_ONLY,
   },
   {
+    name: 'app_link_project',
+    description: 'App-only: link this chat to a saved project after the person chooses it in the project menu.',
+    inputSchema: {
+      type: 'object',
+      properties: { projectId: { type: 'string' }, expectedProjectId: { type: ['string', 'null'] } },
+      required: ['projectId', 'expectedProjectId'], additionalProperties: false,
+    },
+    annotations: WRITES,
+    _meta: APP_ONLY,
+  },
+  {
     name: 'app_save_board',
     description: 'App-only: persist the person\'s canvas edits.',
     inputSchema: { type: 'object', properties: { project: { type: 'object' } }, required: ['project'] },
@@ -286,8 +316,8 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'app_create_project',
-    description: 'App-only: create a new canvas with one starter artboard.',
-    inputSchema: { type: 'object', properties: { title: { type: 'string' } } },
+    description: 'App-only: create a blank canvas or an editable example.',
+    inputSchema: { type: 'object', properties: { title: { type: 'string' }, starter: { type: 'boolean' }, language: { type: 'string' } } },
     _meta: APP_ONLY,
   },
   {
@@ -305,11 +335,13 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['html', 'html-zip', 'png', 'pdf', 'svg'] },
+        format: { type: 'string', enum: ['html', 'html-zip', 'png', 'jpeg', 'pdf', 'svg'] },
         fileName: { type: 'string' },
         html: { type: 'string' },
         svgContent: { type: 'string' },
-        scale: { type: 'number', enum: [1, 2] },
+        scale: { type: 'number', enum: [0.5, 1, 2, 4] },
+        paper: { type: 'string', enum: ['a4', 'letter', 'artboard'] },
+        background: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' },
         selector: { type: 'string' },
         destination: { type: 'string', enum: ['file', 'clipboard'] },
         width: { type: 'number' },
@@ -321,12 +353,13 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'app_export_project',
-    description: 'App-only: export current-page artboards as a PDF or PNG ZIP, or all project source files as a ZIP.',
+    description: 'App-only: export the current page as PDF or PNG ZIP, selected HTML files as a delivery ZIP, or a complete project backup.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string' }, pageId: { type: 'string' }, format: { type: 'string', enum: ['pdf', 'png-zip', 'project-zip'] },
-        artboardIds: { type: 'array', items: { type: 'string' } }, scale: { type: 'number', enum: [1, 2] }, fileName: { type: 'string' },
+        projectId: { type: 'string' }, pageId: { type: 'string' }, format: { type: 'string', enum: ['pdf', 'png-zip', 'delivery-zip', 'project-zip'] },
+        paper: { type: 'string', enum: ['a4', 'letter', 'artboard'] },
+        revision: { type: 'integer' }, artboardIds: { type: 'array', items: { type: 'string' } }, scale: { type: 'number', enum: [1, 2] }, fileName: { type: 'string' },
       },
       required: ['projectId', 'format'],
     },
@@ -364,7 +397,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'app_copy_clipboard',
     description: 'App-only: copy text and its optional HTML or SVG representations to the system clipboard.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string' }, html: { type: 'string' }, svg: { type: 'string' } }, required: ['text'] },
+    inputSchema: { type: 'object', properties: { text: { type: 'string' }, html: { type: 'string' }, svg: { type: 'string' }, svgFromText: { type: 'boolean' } }, required: ['text'] },
     _meta: APP_ONLY,
   },
 ];
@@ -484,13 +517,19 @@ function findArtboard(project: DesignProject, query: string): { page: CanvasPage
   return hits[0];
 }
 
-function replaceArtboard(project: DesignProject, abId: string, next: ArtboardItem): DesignProject {
+function replaceArtboard(project: DesignProject, abId: string, next: ArtboardItem, addressed: Set<string>, summary: string, changed: boolean): DesignProject {
+  const reply = {
+    id: randomUUID(), text: summary, by: 'assistant' as const, at: new Date().toISOString(), artboardId: abId, changed,
+    ...(changed && project.revision ? { before: project.revision, after: project.revision + 1 } : {}),
+  };
   const pages = getProjectPages(project).map((pg) => ({
     ...pg,
     artboards: pg.artboards.map((a) => (a.id === abId ? next : a)),
+    comments: pg.comments.map(c => c.artboardId === abId && addressed.has(c.id) && !c.resolved
+      ? { ...c, delivery: 'review' as const, replies: [...(c.replies ?? []), reply] } : c),
   }));
   const active = pages.find((p) => p.id === project.activePageId) || pages[0];
-  return syncProjectPages({ ...project, pages, artboards: active.artboards });
+  return syncProjectPages({ ...project, pages, artboards: active.artboards, comments: active.comments });
 }
 
 function contentBottom(project: DesignProject): number | null {
@@ -533,10 +572,27 @@ function resolveProject(ctx: ToolContext, explicit: string | undefined): DesignP
   return id ? ctx.store.readBoard(id) : null;
 }
 
+// No chat identity means no safe target for a link. Never expose a shared
+// connection's anonymous fallback as though it belonged to the current chat.
+function chatProjectId(ctx: ToolContext) {
+  return ctx.client === 'host' && ctx.conversation ? ctx.state.boundProject(ctx.conversation) : undefined;
+}
+
+// ZIP installs register the MCP server without the marketplace skill. Keep
+// continuation guidance local to an actual design, never the global handshake.
+function revisionHint(ctx: ToolContext, projectId: string): string {
+  const args = chatProjectId(ctx) === projectId ? '{}' : JSON.stringify({ projectId });
+  return `For visual follow-ups, check get_canvas_feedback(${args}), then read_artboard and update_artboard on the intended board. Respect explicit user targets.`;
+}
+
+const missingEditTarget = 'No canvas is linked here. For an existing design, use its projectId or ask which project to reopen.';
+
 function canvasStatusLine(ctx: ToolContext, projectId: string): string {
-  return ctx.state.viewSeenWithin(projectId, 6000)
-    ? 'The open canvas refreshes on its own.'
-    : `No canvas is open yet: call open_design_canvas({ projectId: "${projectId}" }) to show it.`;
+  if (ctx.state.viewSeenWithin(projectId, 6000)) return 'The open canvas refreshes on its own.';
+  // An explicit edit can target another project without relinking the chat.
+  if (ctx.conversation && chatProjectId(ctx) !== projectId) return 'This write did not switch the current chat’s project.';
+  const args = ctx.conversation ? '{}' : JSON.stringify({ projectId });
+  return `To show the canvas, call open_design_canvas(${args}).`;
 }
 
 function buildNotes(raw: Record<string, unknown>[], stamp: number, x0: number, y: number): StickyNoteItem[] {
@@ -580,9 +636,14 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const lines = [
         `Open Design "${proj.canvasTitle}" (id ${proj.id}): ${proj.artboards.length} artboards, ${proj.stickyNotes.length} sticky notes.`,
         opened.note,
+        ctx.conversation
+          ? 'This chat follows the linked project. Omit projectId unless the user specifies a project.'
+          : 'Use the returned projectId for this canvas in subsequent calls.',
+        proj.artboards.length ? revisionHint(ctx, proj.id) : 'For a requested new design, add it here with create_artboards.',
       ].filter(Boolean);
       const result = ok(lines.join('\n'), {
         projectId: proj.id,
+        chatLinked: Boolean(ctx.conversation),
         focusArtboardId,
         openedAt: activity.at,
         canvasTitle: proj.canvasTitle,
@@ -616,6 +677,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       if (!proj) {
         proj = newProject(requestedId || ctx.state.initialProjectId(ctx.conversation), str(args.projectTitle) || str(args.sectionTitle) || 'Untitled canvas');
       }
+      if (proj.aiGuard?.artboardIds) return fail('Not created. AI edits are limited to the selected artboards.');
 
       const stamp = Date.now();
       const bottom = contentBottom(proj);
@@ -665,6 +727,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const rowBottom = rowY + Math.max(...created.map((a) => a.height));
       const notes = buildNotes(rawNotes, stamp, LEFT, rowBottom + 80);
 
+      checkpoint(ctx.store, proj, 'assistant');
       const saved = ctx.store.saveBoard(
         {
           ...proj,
@@ -692,14 +755,15 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
           ...createdOut.map((a) => `- ${a.title} (id ${a.id}, ${a.width}×${a.height} ${a.kind}, htmlVersion ${a.htmlVersion})`),
           ...(warnings.length ? ['', 'Will not render as intended:', ...warnings.map((w) => `- ${w}`)] : []),
           canvasStatusLine(ctx, saved.id),
+          revisionHint(ctx, saved.id),
         ].join('\n'),
-        { projectId: saved.id, focusArtboardId: created[0].id, created: createdOut, warnings },
+        { projectId: saved.id, chatLinked: Boolean(ctx.conversation), focusArtboardId: created[0].id, created: createdOut, warnings },
       );
     }
 
     case 'read_artboard': {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : 'No canvas yet: create_artboards starts one.');
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const hit = findArtboard(proj, str(args.artboardId) || '');
       if ('error' in hit) return fail(hit.error);
       const { page, ab } = hit;
@@ -714,6 +778,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
         height: ab.height,
         htmlVersion: ab.htmlVersion ?? 1,
         editedByPerson: editedByPerson(ab),
+        aiGuard: proj.aiGuard,
         tweakControls: ab.tweakControls || [],
         tweaks: ab.tweaks,
       };
@@ -725,7 +790,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
 
     case 'update_artboard': {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : 'No canvas yet: create_artboards starts one.');
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const hit = findArtboard(proj, str(args.artboardId) || '');
       if ('error' in hit) return fail(hit.error);
       const { page, ab } = hit;
@@ -744,7 +809,8 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const needsBlock = html !== undefined && !EDITMODE_REGEX.test(html);
       const replacingSample = needsBlock && isDeepStrictEqual(ab.tweakControls, STARTER_TWEAK_CONTROLS) &&
         // Versions through 1.3.13 marked the English starter as zh-CN.
-        ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml('Main');
+        (ab.originalHtml?.replace('<html lang="zh-CN">', '<html lang="en">') === buildStarterArtboardHtml('Main') ||
+          ab.originalHtml === buildStarterArtboardHtml('示例', {}, true));
       const controls = parsed.controls ?? (replacingSample ? [] : ab.tweakControls ?? []);
       const values: TweakValues = replacingSample || parsed.controls
         ? resolveTweakValues(controls, replacingSample ? {} : ab.tweaks) : { ...ab.tweaks };
@@ -780,9 +846,26 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       };
       // A value-only change keeps the "edited by hand" flag as it was
       const agentWrote = html !== undefined || !editedByPerson(ab);
-      const saved = ctx.store.saveBoard(replaceArtboard(proj, ab.id, next), {
+      const addressed = new Set<string>();
+      if (args.addressedCommentIds !== undefined) {
+        if (!Array.isArray(args.addressedCommentIds)) return fail('addressedCommentIds must be an array.');
+        const open = new Set(page.comments.filter(c => c.artboardId === ab.id && !c.resolved).map(c => c.id));
+        for (const id of args.addressedCommentIds) {
+          if (!open.has(id)) return fail('Not saved. Use only open comment IDs for this artboard from get_canvas_feedback.');
+          addressed.add(id);
+        }
+      }
+      const changed = next.html !== ab.html || next.title !== ab.title || next.width !== ab.width || next.height !== ab.height ||
+        next.kind !== ab.kind || !isDeepStrictEqual(next.tweaks, ab.tweaks) || !isDeepStrictEqual(next.tweakControls, ab.tweakControls ?? []);
+      const summary = str(args.summary);
+      if (addressed.size && !summary) return fail('Supply a summary explaining the change or why it could not be made.');
+      const blocked = blockedEdit(proj.aiGuard, ab, next);
+      if (blocked && changed) return fail('Not saved: ' + blocked + '. Read the current artboard and preserve the protected edits.');
+      if (changed) checkpoint(ctx.store, proj, 'assistant');
+      const saved = ctx.store.saveBoard(replaceArtboard(proj, ab.id, next, addressed, summary || '', changed), {
         agentWrittenIds: agentWrote ? new Set([ab.id]) : undefined,
       });
+      if (changed) checkpoint(ctx.store, saved, 'result');
       ctx.state.recordActivity(saved.id, ab.id);
       const savedAb = getProjectPages(saved).flatMap((p) => p.artboards).find((a) => a.id === ab.id);
       const warnings = html ? externalResourceWarnings(nextHtml) : [];
@@ -791,6 +874,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
           `Updated "${next.title}" (id ${ab.id}, page ${page.name}): ${str(args.summary) || 'updated'}. htmlVersion is now ${savedAb?.htmlVersion ?? current}.`,
           ...(warnings.length ? ['Will not render as intended:', ...warnings.map((w) => `- ${w}`)] : []),
           canvasStatusLine(ctx, saved.id),
+          revisionHint(ctx, saved.id),
         ].join('\n'),
         { projectId: saved.id, focusArtboardId: ab.id, htmlVersion: savedAb?.htmlVersion ?? current, warnings },
       );
@@ -808,6 +892,8 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       const notes = near
         ? buildNotes(rawNotes, stamp, near.x, near.y + near.height + 60)
         : buildNotes(rawNotes, stamp, LEFT, (contentBottom(proj) ?? 0) + 80);
+      if (proj.aiGuard?.artboardIds) return fail('Not created. AI edits are limited to the selected artboards.');
+      checkpoint(ctx.store, proj, 'assistant');
       const saved = ctx.store.saveBoard({ ...proj, stickyNotes: [...proj.stickyNotes, ...notes] });
       ctx.state.recordActivity(saved.id, near?.id);
       return ok(`Added ${notes.length} sticky note(s) to canvas "${saved.id}". ${canvasStatusLine(ctx, saved.id)}`, {
@@ -818,7 +904,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
 
     case 'get_canvas_feedback': {
       const proj = resolveProject(ctx, explicitId);
-      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : 'No canvas yet: create_artboards starts one.');
+      if (!proj) return fail(explicitId ? `Canvas "${explicitId}" not found.` : missingEditTarget);
       const pages = getProjectPages(proj);
       const all = pages.flatMap((pg) => pg.artboards.map((ab) => ({ pg, ab })));
       const titleOf = (id?: string) => all.find((x) => x.ab.id === id)?.ab.title;
@@ -828,6 +914,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
         projectId: proj.id,
         title: proj.title,
         revision: proj.revision ?? 0,
+        aiGuard: proj.aiGuard,
         personIsViewing: viewFresh
           ? {
               page: view.pageName || view.pageId,
@@ -857,9 +944,13 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
             .map((c) => ({
               id: c.id,
               number: c.number,
+              status: c.delivery ?? 'open',
+              replies: c.replies,
+              targetChanged: c.detached || ((c.artboardId || c.layerId) && !commentTarget(pg, c)) || undefined,
               text: c.text,
               page: pg.name,
               artboardId: c.artboardId,
+              layerId: c.layerId,
               artboardTitle: titleOf(c.artboardId),
               element: c.selector ? { selector: c.selector, tag: c.tagName, text: c.elementText?.slice(0, 80) } : undefined,
             })),
@@ -909,25 +1000,51 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       if (explicitId && !proj) return fail(`Canvas "${explicitId}" not found.`);
       return ok(proj ? `Loaded ${proj.id}` : 'No canvases yet', {
         project: proj,
+        installSource: updatesManagedByCodex ? 'marketplace' :
+          /(?:^|[\\/])launcher\.mjs$/.test(process.argv[1] || '') ? 'zip' : 'local',
+        chatProjectId: chatProjectId(ctx),
         projects: ctx.store.listSummaries(),
         boardsDir: proj ? ctx.store.boardDir(proj.id) : ctx.store.boardsDir,
         activity: proj ? ctx.state.readActivity(proj.id) : null,
       });
     }
 
+    case 'app_link_project': {
+      if (ctx.client !== 'host' || !ctx.conversation) return fail('This host did not identify a chat.');
+      if (!explicitId || ctx.store.readBoard(explicitId)?.id !== explicitId) return fail('Canvas not found.');
+      // A restored view may be behind another window's choice. Show the new
+      // target before letting the person deliberately change it again.
+      const current = chatProjectId(ctx);
+      if (current !== args.expectedProjectId) {
+        return ok('The linked project changed.', { linked: false, chatProjectId: current });
+      }
+      ctx.state.bindProject(ctx.conversation, explicitId);
+      return ok('Linked this chat to the canvas', { linked: true, chatProjectId: explicitId });
+    }
+
+    case 'app_project_history': {
+      const current = explicitId && ctx.store.readBoard(explicitId);
+      if (!current || current.id !== explicitId) return fail('Canvas not found.');
+      try {
+        return ok('Local project history', projectHistory(ctx.store, current, args.command as HistoryCommand));
+      } catch {
+        return fail('Could not complete this local version action. Reload the current project and try again.');
+      }
+    }
+
     case 'app_save_board': {
       const proj = args.project as DesignProject | undefined;
       if (!proj?.id || !Array.isArray(proj.artboards)) return fail('Invalid project payload: id and artboards[] required.');
       const serverRev = ctx.store.readRevision(proj.id);
-      if (typeof proj.revision === 'number' && serverRev > 0 && proj.revision < serverRev) {
-        return ok(`Skipped stale save for ${proj.id} (client rev ${proj.revision} < ${serverRev})`, {
+      if (serverRev > 0 && proj.revision !== serverRev) {
+        return ok(`Skipped stale save for ${proj.id} (client rev ${proj.revision} differs from ${serverRev})`, {
           ok: false,
           stale: true,
           projectId: proj.id,
           revision: serverRev,
         });
       }
-      const saved = ctx.store.saveBoard(proj);
+      const saved = ctx.store.saveBoard(proj, { beforeContentEdit: previous => checkpoint(ctx.store, previous, 'edit') });
       const versions = Object.fromEntries(getProjectPages(saved).flatMap((p) => p.artboards).map((a) => [a.id, a.htmlVersion]));
       return ok(`Saved ${saved.id} (rev ${saved.revision})`, { ok: true, projectId: saved.id, revision: saved.revision, htmlVersions: versions });
     }
@@ -935,14 +1052,16 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
     case 'app_create_project': {
       const stamp = Date.now();
       const title = str(args.title) || 'Untitled canvas';
-      const html = buildStarterArtboardHtml('Main');
+      const chinese = args.language === 'zh-CN';
+      const sampleTitle = chinese ? '示例' : 'Main';
+      const html = buildStarterArtboardHtml(sampleTitle, {}, chinese);
       const values = resolveTweakValues(STARTER_TWEAK_CONTROLS, {});
       const proj: DesignProject = {
         ...newProject(`design-${randomUUID()}`, title),
-        artboards: [
+        artboards: args.starter === false ? [] : [
           {
             id: `ab-${stamp}`,
-            title: 'Main',
+            title: sampleTitle,
             fileName: 'main.html',
             sectionId: '',
             kind: 'page',
@@ -963,6 +1082,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
       if (ctx.conversation) ctx.state.bindProject(ctx.conversation, saved.id);
       return ok(`Created canvas ${saved.id}`, {
         project: saved,
+        chatProjectId: chatProjectId(ctx),
         projects: ctx.store.listSummaries(),
         boardsDir: ctx.store.boardDir(saved.id),
       });
@@ -987,6 +1107,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
         });
       }
       return ok('ok', {
+        chatProjectId: chatProjectId(ctx),
         revision: projectId ? ctx.store.readRevision(projectId) : 0,
         activity: projectId ? ctx.state.readActivity(projectId) : null,
       });
@@ -994,7 +1115,7 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
 
     case 'app_export_artboard': {
       const fmt = String(args.format || 'html').toLowerCase();
-      if (!['html', 'html-zip', 'png', 'pdf', 'svg'].includes(fmt)) return fail(`Unsupported export format: ${fmt}`);
+      if (!['html', 'html-zip', 'png', 'jpeg', 'pdf', 'svg'].includes(fmt)) return fail(`Unsupported export format: ${fmt}`);
       const result = await exportArtboardToDisk({
         format: fmt as ExportFormat,
         fileName: String(args.fileName || 'artboard.html'),
@@ -1002,7 +1123,9 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
         svgContent: str(args.svgContent),
         width: num(args.width),
         height: num(args.height),
-        scale: args.scale === 1 ? 1 : 2,
+        scale: args.scale === 1 || args.scale === 4 || args.scale === .5 ? args.scale : 2,
+        paper: args.paper === 'letter' || args.paper === 'artboard' ? args.paper : 'a4',
+        background: /^#[\da-f]{6}$/i.test(str(args.background) || '') ? str(args.background) : undefined,
         selector: str(args.selector),
         destination: args.destination === 'clipboard' ? 'clipboard' : 'file',
       });
@@ -1015,11 +1138,13 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
 
     case 'app_export_project': {
       const format = str(args.format);
-      if (!format || !['pdf', 'png-zip', 'project-zip'].includes(format)) return fail('Unsupported batch export format');
+      if (!format || !['pdf', 'png-zip', 'delivery-zip', 'project-zip'].includes(format)) return fail('Unsupported batch export format');
       const project = ctx.store.readBoard(String(args.projectId));
       if (!project) return fail('Canvas not found');
+      if (args.revision !== undefined && args.revision !== project.revision) return fail('导出前画布已更新，请重新选择画板');
       if (args.artboardIds !== undefined && (!Array.isArray(args.artboardIds) || args.artboardIds.some(id => typeof id !== 'string'))) return fail('Invalid artboard selection');
       const result = await exportProjectToDisk(project, format as BatchExportFormat, str(args.pageId), {
+        paper: args.paper === 'letter' || args.paper === 'artboard' ? args.paper : 'a4',
         artboardIds: args.artboardIds as string[] | undefined, scale: args.scale === 1 ? 1 : 2, fileName: str(args.fileName),
       });
       return { isError: !result.ok, content: [{ type: 'text', text: result.ok ? 'Exported project' : `Export failed: ${result.error}` }], structuredContent: result };
@@ -1061,7 +1186,9 @@ export async function handleToolCall(name: string, rawArgs: unknown, ctx: ToolCo
     }
 
     case 'app_copy_clipboard': {
-      const done = await writeSystemClipboard(String(args.text ?? ''), typeof args.html === 'string' ? args.html : undefined, typeof args.svg === 'string' ? args.svg : undefined);
+      const text = String(args.text ?? '');
+      const svg = args.svgFromText === true ? text : typeof args.svg === 'string' ? args.svg : undefined;
+      const done = await writeSystemClipboard(text, typeof args.html === 'string' ? args.html : undefined, svg);
       return { isError: !done, content: [{ type: 'text', text: done ? 'Copied' : 'Clipboard unavailable' }], structuredContent: { ok: done } };
     }
 

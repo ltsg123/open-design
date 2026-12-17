@@ -4,7 +4,7 @@ import { getProjectPages } from './pageHelpers';
 
 export function exportBaseName(name: string): string {
   const leaf = name.split(/[/\\]/).pop() || 'artboard';
-  const stem = leaf.replace(/\.(html?|png|pdf|svg|zip)$/i, '').replace(/[\u0000-\u001f\u007f:*?"<>|]/g, '-')
+  const stem = leaf.replace(/\.(html?|png|jpe?g|pdf|svg|zip)$/i, '').replace(/[\u0000-\u001f\u007f:*?"<>|]/g, '-')
     .replace(/^\.+|[.\s]+$/g, '').trim();
   // 60 Unicode code points fit within a 255-byte directory entry, including suffixes.
   return Array.from(stem || 'artboard').slice(0, 60).join('');
@@ -15,6 +15,18 @@ export function projectArchive(project: DesignProject) {
   getProjectPages(project).forEach((page, index) => page.artboards.forEach((board, i) => {
     files[`pages/${index + 1}-${exportBaseName(page.name)}/${i + 1}-${exportBaseName(board.fileName)}.html`] = strToU8(board.html);
   }));
+  return zipSync(files);
+}
+
+/** A delivery contains exactly the selected, visible HTML sources. Never
+ * serialize the project, original versions, or canvas annotations here. */
+export function deliveryArchive(boards: ArtboardItem[]) {
+  const files: Record<string, Uint8Array> = {};
+  const visible = boards.filter(b => !b.hidden).sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const [index, board] of visible.entries()) {
+    const path = `${String(index + 1).padStart(2, '0')}-${exportBaseName(board.fileName)}.html`;
+    files[path] = strToU8(board.html);
+  }
   return zipSync(files);
 }
 

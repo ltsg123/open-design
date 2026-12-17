@@ -56,7 +56,7 @@ function installHost() {
       reply({ mode: params.mode });
     } else if (method === 'ui/message') {
       window.fixture.messages.push(params);
-      reply({});
+      reply(window.fixture.declineMessage ? { isError: true } : {});
     } else if (method === 'tools/call') {
       if (params.name === 'app_reveal_file') {
         window.fixture.reveal = params.arguments.filePath;
@@ -110,7 +110,7 @@ export async function withEmbeddedHost(check, callTool) {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const { name, arguments: args } = JSON.parse(Buffer.concat(chunks).toString());
-      if (!['app_get_board', 'app_poll', 'app_save_board', 'app_create_project', 'app_export_artboard', 'app_export_project', 'app_publish_preview'].includes(name)) { res.writeHead(404).end('{}'); return; }
+      if (!['app_get_board', 'app_link_project', 'app_poll', 'app_save_board', 'app_project_history', 'app_create_project', 'app_export_artboard', 'app_export_project', 'app_publish_preview'].includes(name)) { res.writeHead(404).end('{}'); return; }
       const result = await callTool(name, args);
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(result));
@@ -190,7 +190,7 @@ export async function testEmbeddedHost(browser) {
     await openBoard('generic-inline');
     await browser.waitFor(`Boolean(${feedback})`);
     assert.deepEqual(await browser.evaluate('window.fixture.requests'), []);
-    const online = `${doc}.querySelector('dialog[open] a')`;
+    const online = `${doc}.querySelector('dialog[open] a[href*="/issues/new"]')`;
     await browser.evaluate(`(${feedback}).click()`);
     await browser.waitFor(`Boolean(${online})`);
     await browser.evaluate(`(${online}).click()`);

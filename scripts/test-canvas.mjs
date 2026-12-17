@@ -7,11 +7,22 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { coverage, chromeExecutable, openChromePage } from './fixtures/chrome-page.mjs';
 import { canvasDriver } from './fixtures/canvas-driver.mjs';
+import { testArrangement } from './fixtures/selection-arrangement.mjs';
+import { testImportRepair } from './fixtures/import-repair.mjs';
+import { testStaticSvg } from './fixtures/verify-static-svg.mjs';
+import { testClipboardSvg } from './fixtures/clipboard-svg.mjs';
+import { testOutput } from './fixtures/output.mjs';
+import { testWideExport } from './fixtures/wide-export.mjs';
+import { testSaves } from './fixtures/canvas-saves.mjs';
 import { testLanguage } from './fixtures/language.mjs';
 import { testNavigation } from './fixtures/canvas-navigation.mjs';
+import { testCanvasCommands } from './fixtures/canvas-commands.mjs';
 import { testBoards, testInspector } from './fixtures/canvas-boards.mjs';
 import { testElements } from './fixtures/canvas-elements.mjs';
+import { testTextContrast } from './fixtures/text-contrast.mjs';
+import { testInspectorPrecision, testStyleControls, testDesignSources } from './fixtures/inspector-precision.mjs';
 import { testComments, testTools } from './fixtures/canvas-comments.mjs';
+import { testReview } from './fixtures/canvas-review.mjs';
 import { testEntry, testJoin } from './fixtures/canvas-entry.mjs';
 
 assert.ok(chromeExecutable, 'Canvas regression requires Chrome/Chromium. Set CHROME_PATH.');
@@ -28,8 +39,8 @@ try {
     env: { HOME: root, PATH: process.env.PATH, DESIGN_CANVAS_PORT: '0', DESIGN_CANVAS_EXPORT_DIR: path.join(root, 'exports'),
       CHROME_PATH: chromeExecutable },
   }));
-  async function tool(name, args = {}) {
-    const result = await client.callTool({ name, arguments: args });
+  async function tool(name, args = {}, meta) {
+    const result = await client.callTool({ name, arguments: args, _meta: meta });
     assert.ok(!result.isError, name + ': ' + result.content[0]?.text);
     return result;
   }
@@ -73,8 +84,12 @@ try {
   const ui = canvasDriver(browser);
   const context = { open, tool, data, size, ui };
   const suites = {
+    precision: testInspectorPrecision, styleSources: testStyleControls, designSources: testDesignSources,
+    commands: testCanvasCommands,
+    review: () => testReview({ ...context, root }),
     language: testLanguage, navigation: testNavigation, boards: testBoards, inspector: testInspector, elements: testElements,
-    tools: testTools, comments: testComments, entry: testEntry, join: testJoin,
+    contrast: testTextContrast, output: testOutput, svg: testClipboardSvg, staticSvg: testStaticSvg,
+    tools: testTools, comments: testComments, entry: testEntry, join: testJoin, saves: testSaves, wide: testWideExport, repair: testImportRepair, arrange: testArrangement,
   };
   const requested = process.argv.slice(2);
   for (const name of requested.length ? requested : Object.keys(suites)) {

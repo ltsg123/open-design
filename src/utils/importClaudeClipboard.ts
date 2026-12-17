@@ -62,7 +62,8 @@ export function importClaudeClipboard(html: string, cleanArtboard: (source: stri
   const { artboards = [], annotations = [] } = payload.data;
   if (!Array.isArray(artboards) || !Array.isArray(annotations) || artboards.length + annotations.length > 1000) return null;
   const items: CopiedObject[] = [];
-  const notices = new Set<string>();
+  const groups = new Map<string, string[]>();
+  const separator = getLanguage() === 'en' ? ', ' : '，';
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const push = (item: CopiedObject, w: number, h: number) => {
     const { x, y } = item.data;
@@ -70,12 +71,20 @@ export function importClaudeClipboard(html: string, cleanArtboard: (source: stri
     maxX = Math.max(maxX, x + w); maxY = Math.max(maxY, y + h);
     items.push(item);
   };
-  for (const board of artboards) {
-    if (!record(board) || typeof board.src !== 'string') continue;
-    const page = cleanArtboard(board.src, notices);
+  for (const [index, entry] of artboards.entries()) {
+    const board = record(entry) ? entry : {};
+    const title = typeof board.title === 'string' && board.title.trim() ? board.title : 'Artboard';
+    const notices = new Set<string>();
+    const page = typeof board.src === 'string' ? cleanArtboard(board.src, notices) : '';
+    if (!page) notices.add(t("No static content"));
+    if (notices.size) {
+      const issues = [...notices].sort().join(separator);
+      const names = groups.get(issues) ?? [];
+      names.push('#' + (index + 1) + ' ' + title.trim().replace(/\s+/g, ' ').slice(0, 40));
+      groups.set(issues, names);
+    }
     if (!page) continue;
     const width = size(board.w, 800), height = size(board.h, 600);
-    const title = typeof board.title === 'string' && board.title.trim() ? board.title : 'Artboard';
     const stem = typeof board.stem === 'string' ? board.stem.replace(/[^\w-]/g, '').slice(0, 80) : '';
     push({ kind: 'artboard', data: { id: crypto.randomUUID(), sectionId: '', fileName: (stem || 'artboard') + '.html',
       title, x: number(board.dx, 0), y: number(board.dy, 0), width, height, kind: 'fixed',
@@ -83,14 +92,15 @@ export function importClaudeClipboard(html: string, cleanArtboard: (source: stri
   }
   const imported = items.length;
   const skipped = artboards.length - imported;
-  if (skipped) notices.add(t("Skipped {0} artboards without static content", skipped));
   for (const entry of annotations) {
     if (!record(entry) || !record(entry.spec)) continue;
     const item = annotation(entry);
     if (item) push(item, size(entry.spec.w, 240), size(entry.spec.h, item.kind === 'sticky' ? 100 : 24));
   }
-  if (!items.length && !notices.size) return null;
-  const importNotice = notices.size ? t("Imported {0} of {1} artboards. {2}.", imported, artboards.length, [...notices].join(getLanguage() === 'en' ? ', ' : '，')) : undefined;
+  if (!items.length && !groups.size) return null;
+  const details = Array.from(groups, ([issues, names]) => names.join(separator) + ' — ' + issues);
+  if (skipped) details.unshift(t("Skipped {0} artboards without static content", skipped));
+  const importNotice = details.length ? t("Imported {0} of {1} artboards. {2}.", imported, artboards.length, details.join('\n')) : undefined;
   const center = items.length ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : { x: 0, y: 0 };
   return { kind: 'objects', items, center, importNotice };
 }

@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pulse · Studio analytics</title>
+<style>
+*{box-sizing:border-box;margin:0}body{width:1200px;height:760px;background:#121315;color:#f2f3ee;font:15px "Helvetica Neue",Arial,sans-serif;letter-spacing:-.28px;padding:0 46px;--pop:#cbfc68}
+header,nav,.brand,.tools,.row,.top,.range,.country{display:flex;align-items:center}
+header,.top,.row{justify-content:space-between}
+header{height:83px;border-bottom:1px solid #34353a}
+.brand{font:bold 29px Arial;letter-spacing:-2px;gap:8px}
+nav{gap:31px;color:#999ba0;font-weight:500}nav strong{color:white}nav strong:before{display:inline-block;content:"";width:7px;height:7px;border-radius:50%;margin-right:9px;background:var(--pop)}
+.tools{gap:15px} .avatar{border-radius:50%;background:#bdadf9;color:#18191b;font:600 14px/38px Arial;text-align:center;width:38px}
+.top{padding:31px 0 25px}h1{font-size:41px;letter-spacing:-2px;font-weight:500}
+.range{gap:4px;background:#242529;padding:5px;border-radius:30px}
+button{border:0;border-radius:30px;background:transparent;color:#c3c5ca;padding:10px 21px;font-weight:500;font-size:14px;cursor:pointer}
+button[aria-pressed=true]{background:white;color:#131417}
+main{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:347px 178px;gap:18px}
+article{background:#202124;border:1px solid #2e3033;border-radius:24px;padding:25px 26px;position:relative;overflow:hidden}
+h2{font-weight:500;font-size:17px} .metric{font-size:50px;letter-spacing:-2.8px;margin:6px 0;line-height:1.1;font-weight:500}
+small{font:500 13px Menlo,monospace;letter-spacing:-.6px;color:#aaacb4}
+.change{font-size:14px;vertical-align:middle;color:var(--pop);background:#333c28;letter-spacing:0;border-radius:20px;padding:5px 10px;margin-left:10px}
+.chart{position:absolute;width:calc(100% - 50px);left:25px;bottom:50px}
+.legend{position:absolute;right:24px;top:31px;font-size:13px;color:#c3c4c6}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pop);margin:0 6px 1px 14px}
+.days{position:absolute;bottom:23px;left:26px;right:26px;display:flex;justify-content:space-between}
+.aside{background:var(--pop);color:#161815;border:none}
+.aside h2{font-size:17px}.aside .metric{font-size:61px;line-height:1.2;letter-spacing:-3.5px}
+.aside .row:last-child{border-top:1px solid #26371944;font-size:14px;padding-top:12px;margin-top:10px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.spark{position:absolute;right:21px;bottom:16px}
+.mini .metric{font-size:39px;margin:11px 0 16px}
+.money{background:#bbaaff;color:#16161b;border:0}.money small{color:#312058}
+.country{gap:10px;margin-top:13px;color:#eaeaf1;font-size:14px}
+.country span{width:74px}.track{height:9px;flex:1;background:#36373a;border-radius:8px;overflow:hidden}.track i{display:block;height:100%;background:#c7b5ff;border-radius:8px}
+</style></head>
+<body>
+<header><div class="brand"><svg width="41" height="36" viewBox="0 0 41 36"><path d="M4 20L12 5L12 31L25 5L25 31L37 11" fill="none" stroke="#cbfc68" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/></svg>Pulse</div>
+<nav><strong>Overview</strong><span>Releases</span><span>Audience</span><span>Revenue</span></nav>
+<div class="tools"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0l2 7H3L5 10M9 20q3 4 6 0" stroke="currentColor" stroke-width="1.7" fill="none"/></svg><div class="avatar">JD</div></div></header>
+<div class="top"><h1>Studio overview</h1><div class="range"><button aria-pressed="true">7 days</button><button aria-pressed="false">30 days</button><button aria-pressed="false">90 days</button></div></div>
+<main><article><h2>Total streams</h2>
+<div class="metric"><span id="streams">248,560</span><b class="change" id="growth">↗ 24.8%</b></div>
+<div class="legend"><i class="dot"></i>Current<i class="dot" style="background:#bbaaff"></i>Previous</div>
+<svg class="chart" viewBox="0 0 662 180">
+<defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#bbfa55" stop-opacity=".4"/><stop offset="1" stop-color="#bbfa55" stop-opacity="0"/></linearGradient></defs>
+<path d="M0 25H662M0 75H662M0 125H662M0 175H662" stroke="#46474b" stroke-dasharray="3 5" fill="none"/>
+<path d="M0 151 C55 114 69 161 121 132 S201 91 258 125 S332 102 382 110 S473 67 520 94 S586 54 662 65" fill="none" stroke="#b8a4fb" stroke-width="2.8" stroke-dasharray="7 6"/>
+<path id="wash-path" d="M0 120 C53 110 56 49 104 67 S176 148 221 100 S300 35 342 70 S410 114 462 60 S540 99 581 59 S621 12 662 20V180H0Z" fill="url(#wash)"/>
+<path id="series" d="M0 120 C53 110 56 49 104 67 S176 148 221 100 S300 35 342 70 S410 114 462 60 S540 99 581 59 S621 12 662 20" fill="none" stroke="#cbfc68" stroke-width="4"/></svg>
+<small class="days"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></small></article>
+<article class="aside"><div class="row"><h2>Live listeners</h2><b>● LIVE</b></div><div class="metric">8,432</div>
+<svg width="306" height="142" viewBox="0 0 306 142">
+<defs><pattern id="bars" width="7" height="9" patternUnits="userSpaceOnUse"><path d="M2 0V9" stroke="#141610" stroke-width="4"/></pattern></defs>
+<path fill="url(#bars)" d="M0 49L18 25L42 57L74 6L108 66L147 32L169 55L200 0L235 54L270 21L303 62V86L270 125L235 88L200 142L169 93L147 121L108 77L74 139L42 88L18 111L0 88Z"/></svg>
+<div class="row"><strong>Soft Collision</strong><span>June Circles</span></div></article>
+<section><article class="mini money"><h2>Net revenue</h2><div class="metric" id="net">$18,402</div><small>+ 18.4%</small><svg class="spark" width="130" height="60"><path d="M0 50L19 32L33 44L52 18L69 29L90 14L110 26L128 3" stroke="#231632" stroke-width="3" fill="none"/></svg></article>
+<article class="mini"><h2>New followers</h2><div class="metric" id="fans">12,826</div><small>+ 6.9%</small><svg class="spark" width="136" height="68"><path d="M4 68V48M20 68V31M36 68V42M52 68V12M68 68V34M84 68V21M100 68V38M116 68V16M132 68V4" stroke="#ff9772" stroke-width="9"/></svg></article></section>
+<article><div class="row"><h2>Top cities</h2><small>PLAYS</small></div>
+<div class="country"><span>London</span><div class="track"><i style="width:87%"></i></div>24%</div>
+<div class="country"><span>Berlin</span><div class="track"><i style="width:66%"></i></div>18%</div>
+<div class="country"><span>Tokyo</span><div class="track"><i style="width:47%"></i></div>13%</div>
+</article></main>
+<script>
+const line=document.getElementById('series');
+const sets=[
+  ['248,560','↗ 24.8%','$18,402','12,826',line.getAttribute('d'),'MON TUE WED THU FRI SAT SUN'],
+  ['1,047,218','↗ 32.1%','$72,904','42,610','M0 150 Q36 42 63 109 C94 160 104 149 128 136 S172 27 207 80 S248 151 302 103 S348 53 384 75 S416 131 454 80 S513 18 551 46 S609 87 662 8','01 05 10 15 20 25 30'],
+  ['3,428,913','↗ 47.2%','$213,050','114,910','M0 161 L55 128L74 134L111 62L160 109L186 87L205 113L265 84L300 35L359 86L394 56L442 99L500 32L533 72L620 10L662 33','01 15 30 45 60 75 90']
+];
+const controls=document.querySelectorAll('button');
+controls.forEach((button,i)=>button.onclick=()=>{
+  controls.forEach(b=>b.setAttribute('aria-pressed', String(b===button)));
+  const values=sets[i];
+  ['streams','growth','net','fans'].forEach((id,j)=>document.getElementById(id).textContent=values[j]);
+  line.setAttribute('d',values[4]); document.getElementById('wash-path').setAttribute('d',values[4]+'V180H0Z');
+  document.querySelectorAll('.days span').forEach((el,j)=>el.textContent=values[5].split(' ')[j]);
+});
+</script></body></html>

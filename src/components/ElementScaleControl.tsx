@@ -63,7 +63,7 @@ export function ElementSelectionBounds({ rect, memberRects, zoom, edges = false,
     },
   } : drag;
   const outline = `inset 0 0 0 ${1 / zoom}px #2563eb`;
-  return <><div ref={box} style={{ position: 'absolute', ...rect, boxShadow: outline, pointerEvents: 'none', zIndex: 5 }}
+  return <><div data-inner-bounds="" ref={box} style={{ position: 'absolute', ...rect, boxShadow: outline, pointerEvents: 'none', zIndex: 5 }}
     onContextMenu={e => {
       if (!onElementMenu) return;
       e.preventDefault();

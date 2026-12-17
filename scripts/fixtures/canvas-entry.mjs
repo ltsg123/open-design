@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { canvasDriver, saved } from './canvas-driver.mjs';
 import { withEmbeddedHost } from './embedded-host.mjs';
+import { testProjectLink } from './project-link.mjs';
 
 // In 1.3.8 the first drag on a real HTML node must edit that node, even
 // when the board starts selected. A drag on bare paper moves the board.
@@ -289,4 +290,5 @@ export async function testJoin(context) {
   assert.ok(r.x > 0 && r.right < 1280 && r.y > 80 && r.bottom < 860, 'the first peer-created board is on screen');
   await firstGesture(ui, remote, before.id);
   console.log('PASS first board added from another editor auto-fits and accepts the first drag');
+  await testProjectLink(context, remote);
 }

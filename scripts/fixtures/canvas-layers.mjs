@@ -99,6 +99,7 @@ export async function testCanvasLayers(browser, browserUrl, tool, blank) {
   await key('z',2);
   await saved(p => p.shapes.every(s => initial.shapes.some(before => before.id === s.id && before.width === s.width) || s.id === legacy.id));
   await waitFor(`Math.abs(${groupBox}.getBoundingClientRect().width - ${groupBefore.width}) < 1`);
+  assert.equal(await evaluate(hit(await point('arrow'))), 'arrow', 'The arrangement toolbar leaves the neighbouring arrow accessible');
   await click(await point('arrow'));
   await choose(await point('ellipse'), 'Lock');
   await saved(p => p.shapes.find(s => s.id === 'ellipse').locked);

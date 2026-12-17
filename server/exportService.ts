@@ -3,16 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { exportBaseName, projectArchive, renderBoardFiles } from '../src/utils/exportFiles';
+import { deliveryArchive, exportBaseName, projectArchive, renderBoardFiles } from '../src/utils/exportFiles';
 import { feedbackDocument } from '../src/utils/feedback';
 import { strToU8, zipSync } from 'fflate';
 import { createChromeRenderer, RenderInput } from './chromeRenderer';
+import type { PdfPaper } from '../src/utils/outputOptions';
 import { DesignProject } from '../src/types/design';
 import { getProjectPages } from '../src/utils/pageHelpers';
 
 const execFileAsync = promisify(execFile);
 
-export type ExportFormat = 'html' | 'html-zip' | 'png' | 'pdf' | 'svg';
+export type ExportFormat = 'html' | 'html-zip' | 'png' | 'jpeg' | 'pdf' | 'svg';
 
 export interface ExportResult {
   ok: boolean;
@@ -42,16 +43,24 @@ export interface ArtboardExportInput {
   format: ExportFormat;
   width?: number;
   height?: number;
-  scale?: 1 | 2;
+  scale?: .5 | 1 | 2 | 4;
+  paper?: PdfPaper;
+  background?: string;
   selector?: string;
   destination?: 'file' | 'clipboard';
 }
 
 function renderInput(params: ArtboardExportInput): RenderInput {
-  return { html: params.html, selector: params.selector, scale: params.scale || 2,
-    width: Math.max(1, Math.min(3840, Math.round(params.width || 1440))),
-    height: Math.max(1, Math.min(12000, Math.round(params.height || 1024))),
-  };
+  // Changing the layout viewport can switch CSS breakpoints. Reject unsafe
+  // dimensions explicitly instead of silently rendering another design.
+  const width = Math.max(1, Math.round(params.width || 1440));
+  const height = Math.max(1, Math.round(params.height || 1024));
+  const scale = params.scale || 2;
+  if (width > 16384 || height > 16384) throw new Error('画板宽高不能超过 16384 像素，请调整尺寸后导出');
+  if (params.format === 'png' && !params.selector && width * height * scale ** 2 > 200_000_000) {
+    throw new Error('画板过大，请使用 PNG 1× 或 PDF 导出');
+  }
+  return { html: params.html, selector: params.selector, scale, width, height, paper: params.paper, background: params.background };
 }
 
 function saveExport(data: Uint8Array, fileName: string, format: string) {
@@ -92,7 +101,7 @@ export async function exportArtboardToDisk(params: ArtboardExportInput): Promise
     }
     if (params.destination === 'clipboard') {
       if (data.length > 32 * 1024 * 1024) throw new Error('复制内容过大，请使用文件导出');
-      const mimeType = { png: 'image/png', pdf: 'application/pdf', svg: 'image/svg+xml', 'html-zip': 'application/zip', html: 'text/html' }[format];
+      const mimeType = { png: 'image/png', jpeg: 'image/jpeg', pdf: 'application/pdf', svg: 'image/svg+xml', 'html-zip': 'application/zip', html: 'text/html' }[format];
       return { ok: true, format, data: data.toString('base64'), mimeType, sizeBytes: data.length };
     }
     return { ...saveExport(data, params.fileName, format === 'html-zip' ? 'zip' : format), format };
@@ -103,10 +112,10 @@ export async function exportArtboardToDisk(params: ArtboardExportInput): Promise
   }
 }
 
-export type BatchExportFormat = 'pdf' | 'png-zip' | 'project-zip';
+export type BatchExportFormat = 'pdf' | 'png-zip' | 'delivery-zip' | 'project-zip';
 
 export async function exportProjectToDisk(project: DesignProject, format: BatchExportFormat, pageId?: string,
-  options: { artboardIds?: string[]; scale?: 1 | 2; fileName?: string } = {},
+  options: { artboardIds?: string[]; scale?: 1 | 2; paper?: PdfPaper; fileName?: string } = {},
 ): Promise<Omit<ExportResult, 'format'> & { format: string }> {
   let renderer: Awaited<ReturnType<typeof createChromeRenderer>> | undefined;
   try {
@@ -117,13 +126,17 @@ export async function exportProjectToDisk(project: DesignProject, format: BatchE
     const boards = pages.flatMap(page => page.artboards.filter(ab => !ab.hidden && (!chosen || chosen.has(ab.id))));
     if (chosen && chosen.size !== boards.length) throw new Error('部分画板已移动或删除，请重新选择');
     if (!boards.length && format !== 'project-zip') throw new Error('当前页面没有可导出的画板');
+    if (format === 'delivery-zip') {
+      if (!chosen?.size) throw new Error('请先选择要交付的画板');
+      return saveExport(deliveryArchive(boards), options.fileName || project.title + '-delivery', 'zip');
+    }
     if (format === 'project-zip') {
       return saveExport(projectArchive(project), options.fileName || `${project.title}-project`, 'zip');
     }
     renderer = await createChromeRenderer();
     const output = format === 'pdf' ? 'pdf' : 'png';
     const data = await renderBoardFiles(boards, output, board =>
-      renderer!.render(renderInput({ ...board, format: output, scale: options.scale || 2 }), output), output === 'png');
+      renderer!.render(renderInput({ ...board, format: output, paper: options.paper, scale: options.scale || 2 }), output), output === 'png');
     return saveExport(data, options.fileName || `${project.title}-all-artboards`, output === 'pdf' ? 'pdf' : 'zip');
   } catch (err) {
     return { ok: false, format, error: err instanceof Error ? err.message : '批量导出失败' };

@@ -10,6 +10,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { testCanvasText } from './fixtures/canvas-text.mjs';
 import { testSessionIsolation } from './fixtures/session-isolation.mjs';
+import { testDesignIntent } from './fixtures/design-intent.mjs';
 import { testUpdateCheck } from './fixtures/update-check.mjs';
 import { testFeedback } from './fixtures/feedback.mjs';
 import { testReleaseNoticeBrowser } from './fixtures/release-notice.mjs';
@@ -72,8 +73,8 @@ function rpc(method, params) {
   });
 }
 
-async function tool(name, args = {}) {
-  const res = await rpc('tools/call', { name, arguments: args });
+async function tool(name, args = {}, _meta) {
+  const res = await rpc('tools/call', { name, arguments: args, _meta });
   if (res.error) throw new Error(`${name}: ${res.error.message}`);
   return res.result;
 }
@@ -114,7 +115,8 @@ try {
   const { tools } = (await rpc('tools/list', {})).result;
   const byName = new Map(tools.map((t) => [t.name, t]));
   const modelTools = ['open_design_canvas', 'create_artboards', 'read_artboard', 'update_artboard', 'add_sticky_notes', 'get_canvas_feedback', 'list_design_projects'];
-  const appTools = ['app_check_update', 'app_install_update', 'app_get_board', 'app_save_board', 'app_create_project', 'app_poll', 'app_export_artboard', 'app_export_project', 'app_publish_preview', 'app_save_feedback', 'app_reveal_file', 'app_copy_clipboard','app_copy_png'];
+  const appTools = ['app_check_update', 'app_install_update', 'app_get_board', 'app_link_project', 'app_save_board', 'app_create_project', 'app_poll', 'app_export_artboard', 'app_export_project', 'app_publish_preview', 'app_save_feedback', 'app_reveal_file', 'app_copy_clipboard','app_copy_png'];
+  appTools.push('app_project_history');
   for (const n of modelTools) {
     assert(byName.has(n), `Missing tool ${n}`);
     assert(!byName.get(n)._meta?.ui?.visibility, `${n} must be visible to the model`);
@@ -156,6 +158,8 @@ try {
   const empty = await tool('app_get_board');
   assert(empty.structuredContent.project === null, 'Fresh install should have no canvas');
   console.log('PASS fresh install starts empty');
+
+  await testDesignIntent(byName, tool);
 
   // --- Open: creates a canvas, starts the browser bridge, records activity ---
   const opened = await tool('open_design_canvas');
@@ -211,6 +215,7 @@ try {
       ] });
       const [source, dest] = clipBoards.structuredContent.created;
       const shareProject = (await tool('app_get_board', { projectId: clipProject })).structuredContent.project;
+      shareProject.artboards[1].html += '<img hidden src="./photo.jpg">';
       const shareId = 'share-fixture';
       await tool('app_save_board', { project: { ...shareProject, id: shareId, canvasTitle: 'Share fixture' } });
       url.searchParams.set('project', clipProject);
@@ -338,9 +343,11 @@ try {
   console.log('PASS update_artboard: baseVersion, hand edits kept, tweak values, injection guard');
 
   // --- Canvas saves: an old revision is refused ---
-  const oldSave = await tool('app_save_board', { project: { ...board2, revision: 1 } });
-  assert(oldSave.structuredContent.stale === true, 'Stale canvas save must be refused');
-  console.log('PASS stale canvas save refused');
+  for (const revision of [1, undefined, Number.MAX_SAFE_INTEGER]) {
+    const oldSave = await tool('app_save_board', { project: { ...board2, revision } });
+    assert(oldSave.structuredContent.stale === true, 'Save without an exact base revision must be refused');
+  }
+  console.log('PASS stale, missing and future revisions refused');
 
   // --- Live view: poll reports selection and comments; activity moves ---
   const before = (await tool('app_poll', { projectId, view: {} })).structuredContent;
@@ -387,6 +394,9 @@ try {
   assert(modelViaBridge.status === 404, 'Model tools must not be reachable from the browser page');
   const viaBridge = await rawRequest({ method: 'POST', pathName: '/__dc/tool', headers: json, body: JSON.stringify({ name: 'app_get_board', arguments: { projectId } }) });
   assert(viaBridge.status === 200 && JSON.parse(viaBridge.body).structuredContent.project.id === projectId, 'Bridge app_get_board failed');
+  assert(!('chatProjectId' in JSON.parse(viaBridge.body).structuredContent), 'A browser has no chat ID');
+  const browserLink = await rawRequest({ method: 'POST', pathName: '/__dc/tool', headers: json, body: JSON.stringify({ name: 'app_link_project', arguments: { projectId, expectedProjectId: null } }) });
+  assert(browserLink.status === 404, 'Browser tabs may not relink a conversation');
   const update = await rawRequest({ method: 'POST', pathName: '/__dc/tool', headers: json, body: JSON.stringify({ name: 'app_check_update' }) });
   assert(update.status === 200 && JSON.parse(update.body).structuredContent.latestVersion === '99.0.0', 'Browser update check differs from host');
   console.log('PASS browser bridge: token, Host check, CSP, JSON only, app tools only');
@@ -469,6 +479,17 @@ try {
   assert(dimensions(Buffer.from(pngFiles['02-last.png'])) === '640x480', 'Batch PNG must render at 2×');
   const batchPdf = (await tool('app_export_project', { projectId, format: 'pdf' })).structuredContent;
   assert(batchPdf.ok && (await PDFDocument.load(fs.readFileSync(batchPdf.filePath))).getPageCount() === 4, 'Batch PDF must preserve all A4 pages from every visible artboard');
+  const delivery = (await tool('app_export_project', { projectId, format: 'delivery-zip', artboardIds: ['last'] })).structuredContent;
+  assert(delivery.ok, 'Selected delivery ZIP failed');
+  const selected = unzipSync(fs.readFileSync(delivery.filePath));
+  assert(Object.keys(selected).join() === '01-last.html' && strFromU8(selected['01-last.html']) === batchBoards[0].html,
+    'A delivery ZIP contains only the selected current HTML, without project metadata or old content');
+  for (const artboardIds of [undefined, [], ['hidden'], ['first','missing'], ['other-page']]) {
+    assert((await tool('app_export_project', { projectId, format: 'delivery-zip', artboardIds })).isError,
+      'Invalid deliveries must never expand to other boards');
+  }
+  assert((await tool('app_export_project', { projectId, revision: batchProject.revision, format: 'delivery-zip', artboardIds: ['last'] })).isError,
+    'If the project changes after preview, do not deliver an unreviewed revision');
   const projectZip = (await tool('app_export_project', { projectId, format: 'project-zip' })).structuredContent;
   assert(projectZip.ok, `Project ZIP failed: ${projectZip.error}`);
   const projectFiles = unzipSync(fs.readFileSync(projectZip.filePath));

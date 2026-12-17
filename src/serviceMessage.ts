@@ -3,6 +3,9 @@ import { getLanguage } from './i18n';
 // Older local servers return Chinese diagnostics. Translate known messages only,
 // never arbitrary project content, filenames or errors from custom endpoints.
 const english: Record<string, string> = {
+  '所选内容含密码或文件输入框，请排除这些控件后重试': 'Exclude password or file inputs before copying.',
+  '无法静态复制嵌入内容、画布或媒体，请先替换为图片': 'Replace embedded content, canvases or media with images before copying.',
+  '图片未能加载，请先嵌入图片或修复资源': 'Embed or repair missing images before copying.',
   '请填写有效的公网 HTTPS 发布地址': 'Enter a valid public HTTPS endpoint.',
   '发布令牌格式无效': 'Invalid publishing token.',
   '预览内容超过分享大小上限': 'This preview exceeds the sharing size limit.',
@@ -16,6 +19,9 @@ const english: Record<string, string> = {
   '未能载入画板': 'Could not load the artboard.',
   '画板加载超时': 'The artboard timed out while loading.',
   '无法渲染画板': 'Could not render the artboard.',
+  '画板宽高不能超过 16384 像素，请调整尺寸后导出': 'Resize the artboard to at most 16,384 px per side before exporting.',
+  '请先选择要交付的画板': 'Select the artboards to deliver first.',
+  '导出前画布已更新，请重新选择画板': 'The canvas changed before export. Review the artboards again.',
   '画板过大，请使用 PNG 1× 或 PDF 导出': 'This artboard is too large. Export at PNG 1× or use PDF.',
   '所选元素不存在，请重新选择': 'The element no longer exists. Select it again.',
   '所选元素没有可导出的尺寸': 'The selection has no exportable dimensions.',

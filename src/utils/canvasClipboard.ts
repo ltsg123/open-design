@@ -13,7 +13,7 @@ export type CopiedObject =
 
 export type CanvasClip =
   | { kind: 'objects'; items: CopiedObject[]; center: { x: number; y: number }; importNotice?: string }
-  | { kind: 'elements'; source: string; items: CopiedElement[] };
+  | { kind: 'elements'; source: string; items: CopiedElement[]; importNotice?: string };
 
 const storageKey = 'design-canvas.clipboard.v1';
 interface RecordEntry { id: string; clip: CanvasClip }
@@ -65,6 +65,25 @@ export async function writeBrowserClipboard(text: string, formats?: ClipboardFor
   }
 }
 
+/** Start the write inside the menu gesture, before the sandbox renders its layers. */
+export async function copySvgSource(source: Promise<string>, fallback: CopyToSystem = writeBrowserClipboard) {
+  let write: Promise<boolean> | undefined;
+  if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+    try {
+      const values: Record<string, Promise<Blob>> = {};
+      for (const type of ['text/plain','image/svg+xml']) {
+        if (type !== 'text/plain' && !ClipboardItem.supports?.(type)) continue;
+        const payload = source.then(svg => new Blob([svg], {type}));
+        void payload.catch(() => {}); // A denied write may never consume this promise.
+        values[type] = payload;
+      }
+      write = navigator.clipboard.write([new ClipboardItem(values)]).then(() => true, () => false);
+    } catch { /* Older hosts only accept completed clipboard data. */ }
+  }
+  const svg = await source;
+  return await write || await fallback(svg, {svg}) ? svg : null;
+}
+
 export async function writeCanvasClip(clip: CanvasClip, text: string, copyToSystem: CopyToSystem = writeBrowserClipboard) {
   const id = crypto.randomUUID();
   cache({ id, clip });
@@ -82,14 +101,15 @@ export async function writeCanvasClip(clip: CanvasClip, text: string, copyToSyst
   return copyToSystem(drawing && svg ? svg : text, { html: wrapper.outerHTML, svg: svg ?? undefined });
 }
 
-export async function readCanvasClip(fallback: CanvasClip | null): Promise<CanvasClip | null> {
+export async function readCanvasClip(fallback: CanvasClip | string | null): Promise<CanvasClip | null> {
+  const local = () => typeof fallback === 'string' ? importExternalClipboard({ svg: fallback }, true) : fallback;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const items = await Promise.race([
       navigator.clipboard.read(),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Clipboard permission')), 1200); }),
     ]);
-    if (!items.length || items.every(item => !item.types.length)) return fallback;
+    if (!items.length || items.every(item => !item.types.length)) return local();
     const data: ExternalClipboardData = {};
     for (const item of items) {
       for (const [type, key] of [['text/html', 'html'], ['text/plain', 'text'], ['image/svg+xml', 'svg']] as const) {
@@ -105,10 +125,9 @@ export async function readCanvasClip(fallback: CanvasClip | null): Promise<Canva
         });
       }
     }
+    if (typeof fallback === 'string' && (data.text === fallback || data.svg === fallback)) return local();
     return systemClip(data);
-  } catch {
-    return fallback;
-  } finally { clearTimeout(timer); }
+  } catch { return local(); } finally { clearTimeout(timer); }
 }
 
 export function pasteMarkup(clip: Extract<CanvasClip, { kind: 'elements' }>, destination: string | null, atRoot: boolean) {

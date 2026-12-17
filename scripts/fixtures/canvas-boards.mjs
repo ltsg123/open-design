@@ -2,6 +2,81 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { saved } from './canvas-driver.mjs';
 
+async function testCommandFocus(ui, project, first) {
+  const { click, key, send, q, board, title, evaluate, waitFor, replace, frame } = ui;
+  const heading = title('Double-click to rename artboard');
+  await click(heading);
+  const x = (await project.read()).artboards[0].x;
+  await key('ArrowRight');
+  await saved(project.read, p => p.artboards[0].x === x + 1);
+  await key('z', 'KeyZ', 2);
+  const before = await saved(project.read, p => p.artboards[0].x === x);
+  const input = q('.canvas-viewport input[data-canvas-rename]');
+  await key('F2');
+  await replace(input, 'Draft');
+  await send('Input.imeSetComposition', { text: '草稿', selectionStart: 2, selectionEnd: 2 });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229 });
+  assert.ok(await evaluate(`document.activeElement === ${input}`), 'IME confirmation must not commit the rename');
+  await send('Input.insertText', { text: '草稿' });
+  await key('Escape');
+  await waitFor(`!${input} && ${heading}?.textContent === 'Alpha'`);
+  await key('F2');
+  await waitFor(`!!${input}`);
+  await key('Enter');
+  await waitFor(`!${input}`);
+  const pages = q('[data-canvas-toolbar] button');
+  await click(pages);
+  await click(title('Rename page'));
+  await replace(q('.canvas-screen-overlay input[data-canvas-rename]'), 'Cancelled page');
+  await key('Escape');
+  await waitFor(`!!${title('Rename page')} && !${q('input[data-canvas-rename]')} && ${pages}.textContent.includes('Page 1')`);
+  await key('Escape');
+  await waitFor(`!${title('Rename page')}`);
+
+  const paste = () => evaluate(`(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Never paste behind the dialog');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  })()`);
+  const clipboard = "localStorage.getItem('design-canvas.clipboard.v1')";
+  const priorCopy = await evaluate(clipboard);
+  const share = title('Share and export');
+  const dialog = q('[role=dialog][aria-label="Share and export"]');
+  await click(share);
+  await waitFor(`${dialog}?.contains(document.activeElement)`);
+  for (const k of ['Delete', 'Backspace', 'F2']) await key(k);
+  for (const k of ['x', 'c', 'd', 'z']) await key(k, 'Key' + k.toUpperCase(), 2);
+  await key('h', 'KeyH');
+  await paste();
+  await click(q('[data-share-tab=share]'));
+  await replace(q('input[aria-label="Publishing endpoint"]'), 'https://preview.example.com');
+  await key('Escape');
+  await waitFor(`!${dialog} && document.activeElement === ${share}`);
+  assert.ok(await evaluate(`!!${board(first.id)}.querySelector('[data-resize-handle]') && ${title('Select or edit')}.ariaPressed === 'true'`));
+  assert.equal(await evaluate(clipboard), priorCopy);
+  assert.equal((await project.read()).revision, before.revision, 'Cancelling and editing a modal leave the project untouched');
+  await key('z', 'KeyZ', 10);
+  await saved(project.read, p => p.artboards.length === 2 && p.artboards[0].x === x + 1 && p.artboards[0].title === 'Alpha' && !p.headings.length);
+  await key('z', 'KeyZ', 2);
+  await saved(project.read, p => p.artboards[0].x === x);
+
+  // Opening and dismissing the modal must preserve an inner selection, too.
+  const art = frame(first.id);
+  await ui.press(await ui.point(art, .3, .08));
+  const selected = q('[aria-label="Selection actions"]');
+  await waitFor(`document.activeElement === ${art} && !!${selected}`);
+  await click(share);
+  await waitFor(`${dialog}?.contains(document.activeElement)`);
+  await key('Delete');
+  await paste();
+  await key('Escape');
+  await waitFor(`!${dialog} && !!${selected}`);
+  await key('Escape');
+  await waitFor(`!${selected}`);
+  assert.equal((await project.read()).artboards[0].html, before.artboards[0].html);
+  console.log('PASS modal and input shortcuts, layered Escape, IME, cancelled rename, retained redo and iframe selection');
+}
+
 export async function testBoards({ ui, open }) {
   const { q, all, click, button, title, point, press, menu, key, board, frame, waitFor, evaluate, replace, send } = ui;
   const project = await open();
@@ -9,18 +84,23 @@ export async function testBoards({ ui, open }) {
   await send('Page.navigate', { url: project.url });
   await waitFor(`!!${frame(b.id)}`);
   await ui.frameBounds(frame(b.id));
+  await testCommandFocus(ui, project, a);
   const header = id => q(`[data-canvas-object="${id}"] button[title="Double-click to rename artboard"]`);
   const run = async (name, id = a.id) => {
     await press(id ? await point(header(id)) : { x: 45, y: 410 }, 'right');
     await menu(name);
   };
-  await run('Copy link to page', null);
+  await run('Copy local page edit link', null);
   const pageURL = new URL(await waitFor("window['text/plain']"));
+  await waitFor("document.body.innerText.includes('Local page edit link copied. Do not share.')");
+  const editor = new URL(project.url);
+  assert.ok(pageURL.origin === editor.origin && editor.searchParams.get('t') && pageURL.searchParams.get('t') === editor.searchParams.get('t'), 'Local links should reopen in this editor');
   assert.equal(pageURL.searchParams.get('project'), project.projectId);
   assert.equal(pageURL.searchParams.get('page'),'page-1');
   assert.equal(pageURL.searchParams.has('artboard'),false);
-  await run('Copy link to artboard');
+  await run('Copy local artboard edit link');
   await waitFor(`window['text/plain'].includes('artboard=${a.id}')`);
+  await waitFor("document.body.innerText.includes('Local artboard edit link copied. Do not share.')");
   await run('Copy as HTML');
   await waitFor("window['text/html']?.includes('Alpha</h1>')");
   await run('Copy as SVG');
@@ -71,8 +151,8 @@ export async function testBoards({ ui, open }) {
   const choice = name => click(`${all(dialog + ' button')}.find(b=>b.textContent.startsWith('${name}'))`);
   await share();
   await choice('Export');
-  await choice('More formats');
-  await choice('Back');
+  await choice('Backup');
+  await choice('Export');
   await choice('PNG');
   await click(button('Cancel'));
   await waitFor(`!${q('[data-export-picker]')}`);
@@ -80,6 +160,8 @@ export async function testBoards({ ui, open }) {
   await click(q('button[aria-label="Close sharing"]'));
   await waitFor(`!${q(dialog)}`);
   await share();
+  await choice('Read-only');
+  await waitFor("document.querySelector('iframe[title=\"Read-only review\"]')?.srcdoc.includes('Renamed')");
   await choice('Save HTML copy');
   const file = async ext => {
     const message = await waitFor(`${q('span[title^="Saved to "]')}?.title.endsWith('.${ext}') && ${q('span[title^="Saved to "]')}.title`);
@@ -178,6 +260,10 @@ export async function testInspector({ ui, open, data }) {
   await waitFor(`!${frame(a.id)} && !!${frame(b.id)}`);
   for (const [label,id,remove] of [['Title “Subtitle”','heading','Delete text'],['Note “Memo”','note','Delete note'],['Rectangle','rect','Delete shape']]) {
     await click(button(label,'aside'));
+    const action = name => q(`.canvas-selection-toolbar button[title="${name}"]`);
+    await waitFor(`!!${action(id === 'rect' ? 'Lock' : 'Lock position')}`);
+    assert.equal(await evaluate(`!!${action(({heading:'Text color',note:'Fill color',rect:'Fill'})[id])}`), false);
+    assert.ok(await evaluate(`!!${action(({heading:'Add comment',note:'Comment on this note',rect:'Comment'})[id])}`));
     if (id === 'note') {
       await replace(q('aside input[placeholder="Optional title"]'),'Task');
       await replace(ui.field('Width'),'285');

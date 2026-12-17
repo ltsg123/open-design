@@ -2,19 +2,21 @@
 
 # Open Design
 
-**Edit designs alongside Codex.**
+**An open-source canvas for designing in Codex.**
 
-Drag elements on a live HTML canvas. Pin a comment, then ask Codex to apply it while keeping your edits.
+Ask Codex for a first draft. Edit text and layouts on the canvas, try the interactions and pin feedback to an element. When the design is ready, ask Codex to build it.
 
-[Download the ZIP](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip) · [Watch the 24-second demo](docs/open-design.mp4?raw=true) · [Releases](https://github.com/ltsg123/open-design/releases) · [Examples](examples/README.md) · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
+[**Watch the 55-second film**](docs/open-design.mp4?raw=true) · [Download the ZIP](https://github.com/ltsg123/open-design/releases/latest/download/open-design.zip) · [Releases](https://github.com/ltsg123/open-design/releases) · [Examples](examples/README.md) · [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
 </div>
 
-[![Drag the FLUX title to the center, then turn the blue poster orange without moving the title or changing the weekend pass.](docs/open-design.gif)](docs/open-design.mp4?raw=true)
+[![From a Claude Design comparison to multiple artboards in Codex. Edit a title, send a pinned comment, play the dashboard and mobile prototype, then run the travel site.](docs/open-design.gif)](docs/open-design.mp4?raw=true)
 
-Drag the FLUX title to the center and click the blue background. Leave a comment asking for bright orange, then ask Codex to apply it. The title stays centered and the lime pass stays intact.
+**Like Claude Design?** Watch this workflow in Codex. From 0:13 to 0:25, move the heading, rename a track and align three boards. At 0:25, pin “Make the button orange. Keep my title in place.” Check the revision, try a dashboard and a phone prototype, then open the six-day itinerary on the finished page.
 
-<sub>Recorded with the live Open Design plugin loaded through Codex. The demo uses the native English interface in 1.4.0, a scripted conversation and prepared artwork. Generation time is omitted.</sub>
+[40-second Claude Design comparison](docs/claude-design-comparison.mp4?raw=true) · [64-second full demo](docs/open-design-full.mp4?raw=true) · [中文主片](docs/open-design.zh-CN.mp4?raw=true) · [Try five artboards](examples/README.md)
+
+<sub>The opening illustrates the [Claude Design workflow](https://academy.claude.com/tutorials/using-claude-design-for-prototypes-and-ux) with original artwork and desktop controls. Open Design uses the development build with real MCP calls through the Codex app-server. Conversations are scripted. The player and itinerary run local demo code. No online model was used. See the release notes for shipped features.</sub>
 
 ## Install
 
@@ -40,17 +42,31 @@ Restart Codex. You can verify the ZIP against `SHA256SUMS` on the [release page]
 
 **Bring your own design.** Starting with 1.3.13, connecting Open Design sends no global design instructions. Keep your existing design system, references and workflow. Try “Show this HTML in Open Design at its original size and change just the headline.” External assets and fonts may be unavailable in the sandbox. Use Play for scripted interactions.
 
-> Use Open Design to create a poster and weekend pass for FLUX, a Berlin music festival. Use electric blue, lime and liquid chrome.
+**[Design in the same chat](docs/releases/v1.5.0.md).** With the plugin enabled, try “Design an island sailing homepage.” Once the chat is linked to a project, select a button and say “Make the button blue.” Codex chooses which tools to use. If the canvas stays closed, mention Open Design by name. A request like “Design” still needs a subject.
 
-Drag the title into place. Select the poster background and pin the comment “Change the background to bright orange.” Then send this follow-up.
+**Copy as SVG.** Right-click an element, a selection or an artboard. Text and basic shapes stay editable where possible. Images and complex effects can become embedded bitmaps. The canvas tells you when it uses a bitmap for the whole selection. Resolve missing images and remove password inputs before copying.
 
-> Apply my comment. Keep the title where I moved it.
+> Use Open Design to build an island sailing site with a sunset and a “View the route” button.
 
-Use the side panel in a compatible desktop host, or ask Codex to open the canvas in a browser. Drag a title bar to move a board, double-click text to edit it, or select an element to comment. Export an HTML page, PNG, PDF or project ZIP. Raster and PDF exports require Chrome, Chromium or Edge.
+Drag the headline. Select the button, pin “Make the button orange. Keep my title in place.” and check **Send to AI**. Click **Post and send to AI**. Review the change, then return to the Codex chat.
+
+> Turn the approved design into a web page. Make “View the route” open a six-day itinerary.
+
+To try the dashboard and phone player from the demo, start with a second prompt.
+
+> Use Open Design to build a music dashboard. Let me switch between 7, 30 and 90 days and update both the stream count and chart. Add a matching 390 px wide phone player beside it.
+
+Play the dashboard and test all three ranges. Return to edit mode, move the track title and pin “Make the petals orange” to the cover. Then ask Codex to apply it.
+
+> Apply the comment to the cover only. Keep my new title position and the dashboard interactions.
+
+Use the side panel in a compatible desktop host, or ask Codex to open the canvas in a browser. Drag a title bar to move a board, double-click text to edit it, or select an element to comment. In a compatible host, choose **Post and send to AI** to request edits. Mark it resolved after reviewing the change.
+
+Export an HTML page, PNG or a PDF at the original artboard size, on A4 or on Letter. **Export selection** previews a layer as PNG or JPEG at 0.5× to 4×. **Delivery ZIP** contains the selected visible artboards’ current HTML, including scripts. Supply linked assets separately. **Project backup (ZIP)** also includes hidden artboards, originals and comments. Raster and PDF exports require Chrome, Chromium or Edge.
 
 ## Examples
 
-Open the [editable HTML files and prompts](examples/README.md) in Codex. The four artboards work offline.
+Open the [editable HTML files and prompts](examples/README.md) in Codex. All five artboards work offline.
 
 [![Daymark travel website, Petal music player, FLUX poster and festival pass](docs/examples.png)](examples/README.md)
 

@@ -31,8 +31,8 @@ export async function testNavigation({ ui, open, data, size }) {
   }
   for (const state of [true,false]) {
     await click(zoom);
-    assert.equal(await evaluate(`(${item('Layout guides')}).getAttribute('aria-checked')`), String(state));
-    await menu('Layout guides');
+    assert.equal(await evaluate(`(${item('Object snapping')}).getAttribute('aria-checked')`), String(state));
+    await menu('Object snapping');
   }
   await choose('Fit artboards');
   await pct(100);
@@ -68,6 +68,33 @@ export async function testNavigation({ ui, open, data, size }) {
   await waitFor(`${pages}.textContent.includes('Alternate')`);
   await click(button('Page 1'));
   await waitFor(`!!${frame(a.id)}`);
+  const base = await saved(project.read, p=>p.pages[1]?.name === 'Alternate' && p.activePageId === p.pages[0].id);
+  await ui.frameBounds(frame(a.id));
+  await drag(await point(title('Double-click to rename artboard')), 31, 26);
+  const moved = await saved(project.read, p=>p.artboards[0].x !== base.artboards[0].x);
+  await waitFor(`!!${q('[data-save="saved"]')}`);
+  // The other window visits the vacant second page without editing the drawing.
+  await evaluate(`(() => {
+    const request=window.fetch;
+    window.fetch=async(url,init)=>{
+      const r=await request(url,init);
+      if(url==='/__dc/tool' && JSON.parse(init.body).name==='app_get_board') {
+        const revision=(await r.clone().json()).structuredContent.project.revision;
+        requestAnimationFrame(()=>requestAnimationFrame(()=>window.pagePoll=revision));
+      }
+      return r;
+    };
+  })()`);
+  const peer = moved.pages[1];
+  const visited = await data('app_save_board', { project: { ...moved, activePageId:peer.id,
+    headings:peer.headings,artboards:peer.artboards,stickyNotes:peer.stickyNotes,
+    comments:peer.comments,shapes:peer.shapes,strokes:peer.strokes } });
+  assert.ok(visited.ok);
+  await waitFor('window.pagePoll === '+visited.revision);
+  assert.ok(await evaluate(`!!${frame(a.id)} && ${pages}.textContent.includes('Page 1')`));
+  await key('z','KeyZ',2);
+  await saved(project.read, p=>p.artboards[0]?.x === base.artboards[0].x);
+  console.log('PASS peer page changes preserve this editor’s active page and undo');
   await click(pages);
   await click(`${all('button[title="Delete page"]')}[1]`);
   await saved(project.read, p => p.pages.length === 1 && p.artboards.length === 2);
@@ -77,7 +104,7 @@ export async function testNavigation({ ui, open, data, size }) {
   await click(title('Pan'));
   const library = q('header button');
   await click(library);
-  await click(button('New blank canvas'));
+  await click(button('Start with an example'));
   await waitFor(`!!${title('Tweaks · Main')}`);
   const starterId = await evaluate("new URL(location.href).searchParams.get('project')");
   assert.notEqual(starterId,project.projectId);
@@ -125,4 +152,76 @@ export async function testNavigation({ ui, open, data, size }) {
   assert.deepEqual(await evaluate('window.errors'), []);
   await size();
   console.log('PASS narrow toolbar hit testing: shapes, zoom and prototypes');
+
+  await testPreviewGroups({ ui, open, data });
+}
+
+async function testPreviewGroups({ ui, open, data }) {
+  const { q, frame, title, button, waitFor, evaluate, click, press, point, key, send, menu } = ui;
+  const project = await open();
+  const [poster, demo, hidden] = await project.add('Poster', 'Demo', 'Hidden');
+  const original = await project.read();
+  const artboards = original.artboards.map(ab => {
+    if (ab.id === hidden.id) return { ...ab, hidden: true };
+    if (ab.id === poster.id) return { ...ab, html: ab.html.replace('</head>', '<script type="application/json">{}</script></head>') };
+    return { ...ab, html: '<button style="position:fixed;inset:0;width:100%;height:100%" data-dc-link="' + poster.id + '">Demo</button>' +
+      '<script>parent.postMessage("demo started","*")</script>' };
+  });
+  assert.ok((await data('app_save_board', { project: { ...original, artboards } })).ok);
+  await send('Page.navigate', { url: project.url });
+  await waitFor('!!' + frame(demo.id));
+  await ui.frameBounds(frame(poster.id));
+  await evaluate('window.starts=0;addEventListener("message",e=>{if(e.data==="demo started") starts++})');
+  await click(q('button[aria-label^="Zoom,"]'));
+  await menu('75%');
+  await press(await point(frame(poster.id), .3, .1));
+  const selected = q('[aria-label="Selection actions"]');
+  await waitFor('!!' + selected);
+  const position = await ui.rect(frame(poster.id));
+  const group = label => '.canvas-screen-overlay section[aria-label="' + label + '"]';
+  const run = group('Run prototypes'), view = group('View static designs');
+  const showMenu = () => click(title('Prototypes'));
+  const single = q('iframe[title="Artboard"]');
+  await showMenu();
+  await waitFor('!!' + button('Poster', view) + ' && !!' + button('Demo', run));
+  assert.ok(!await evaluate(button('Hidden', '.canvas-screen-overlay')));
+  await click(title('Move Demo to static designs'));
+  await saved(project.read, p => p.artboards.find(a => a.id === demo.id).previewMode === 'static');
+  await click(button('Demo', view));
+  await waitFor('!'+ q('.canvas-viewport') + ' && ' + single + '.style.pointerEvents==="none"');
+  await ui.frameBounds(single);
+  assert.equal(await evaluate('window.starts'), 0, 'Static preview must not run author JavaScript');
+  await click(q('[data-canvas-toolbar] button'));
+  await waitFor('!!' + button('Poster', '.canvas-screen-overlay'));
+  assert.ok(!await evaluate(button('Hidden', '.canvas-screen-overlay')));
+  await key('Escape');
+  await key('Escape');
+  await waitFor('!!' + selected);
+  assert.deepEqual(await ui.rect(frame(poster.id)), position);
+
+  await showMenu();
+  await click(title('Move Demo to prototypes'));
+  await click(button('Demo', run));
+  await waitFor('window.starts===1');
+  await ui.frameBounds(single);
+  await press(await point(single));
+  await waitFor(single + '.srcdoc.includes("Poster")');
+  await click(title('View all artboards'));
+  await waitFor('!!' + selected);
+  assert.deepEqual(await ui.rect(frame(poster.id)), position);
+  await key('Escape');
+  await key('a', 'KeyA', 2);
+  const multi = q('[data-canvas-multi-selection]');
+  await waitFor('!!' + multi);
+  await click(button('PLAY', '[data-canvas-object="' + demo.id + '"]'));
+  await click(button('Play on canvas'));
+  await waitFor('window.starts===2');
+  await ui.frameBounds(frame(demo.id));
+  await press(await point(frame(demo.id)));
+  await waitFor('!!' + q('[data-canvas-object="' + poster.id + '"][data-dc-live-artboard]'));
+  await click(button('EDIT'));
+  await waitFor('!!' + multi);
+  assert.deepEqual(await ui.rect(frame(poster.id)), position, 'In-canvas links must restore the original camera on exit');
+  assert.deepEqual(await evaluate('window.errors'), []);
+  console.log('PASS preview grouping, hidden artboards, manual corrections, static script isolation, prototype links and canvas selection');
 }

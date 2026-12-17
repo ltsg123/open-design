@@ -1,15 +1,15 @@
 {
   "name": "design-canvas",
-  "description": "Create editable HTML artboards, compare designs, and leave comments alongside Codex.",
+  "description": "Design websites, app screens, dashboards and interactive prototypes on editable HTML artboards. Continue visual edits in the same Codex chat.",
   "license": "MIT",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Open Design",
-    "shortDescription": "Edit designs alongside Codex",
+    "shortDescription": "Design and revise websites and apps alongside Codex",
     "category": "Design",
     "developerName": "Open Design Contributors",
     "logo": "./assets/logo.svg",
-    "defaultPrompt": ["Open the Open Design canvas", "Show my existing design in Open Design without changing it"]
+    "defaultPrompt": ["Design a mobile app home screen", "Open the Open Design canvas", "Show my existing design in Open Design without changing it"]
   }
 }

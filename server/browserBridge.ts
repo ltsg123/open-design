@@ -17,6 +17,7 @@ const BROWSER_TOOLS = new Set([
   'app_install_update',
   'app_get_board',
   'app_save_board',
+  'app_project_history',
   'app_create_project',
   'app_poll',
   'app_export_artboard',

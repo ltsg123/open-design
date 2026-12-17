@@ -1,9 +1,15 @@
+import { MissingImages } from './MissingImages';
 import { shapeName, t } from '../i18n';
 import { NoteTextStylePicker } from './NoteTextStylePicker';
 import { stickyPalette, stickySwatch } from '../utils/stickyColors';
 import { lineCaps, lineEndpoints } from '../utils/lineGeometry';
 import { canvasTextSize } from '../utils/canvasText';
 import { ColorPicker } from './ColorPicker';
+import { StyleDetails } from './StyleDetails';
+import { BoardLayout } from './BoardLayout';
+import { StyleSources, TweakBuilder } from './StyleSources';
+import { ProjectSources } from './ProjectSources';
+import { RenameInput } from './InlineTextEditors';
 import React, { useState, useEffect, useId, useRef } from 'react';
 import {
   X,
@@ -33,6 +39,7 @@ import {
   ArtboardItem,
   CanvasHeadingItem,
   CanvasShapeItem,
+  DesignProject,
   DOMTreeNode,
   InspectorTab,
   SelectedElementInfo,
@@ -49,7 +56,13 @@ export type CanvasSelection =
   | { kind: 'shape'; id: string }
   | null;
 
+import { CropExport } from './OutputPreview';
+import type { PreviewTools } from '../utils/outputOptions';
+
 interface CanvasInspectorProps {
+  project: DesignProject;
+  commitProject: (update: (project: DesignProject) => DesignProject) => void;
+  previewTools: PreviewTools;
   activeTab: InspectorTab;
   onChangeTab: (tab: InspectorTab) => void;
   onClose: () => void;
@@ -60,6 +73,7 @@ interface CanvasInspectorProps {
   onResize: (width: number) => void;
   headings: CanvasHeadingItem[];
   artboards: ArtboardItem[];
+  linkTargets?: ArtboardItem[];
   stickyNotes: StickyNoteItem[];
   shapes: CanvasShapeItem[];
   domTreeMap?: Record<string, DOMTreeNode[]>;
@@ -80,7 +94,7 @@ interface CanvasInspectorProps {
   onCopyCode?: (code: string) => Promise<boolean>;
   onUpdateArtboardMeta: (id: string, patch: Partial<ArtboardItem>) => void;
   onUpdateArtboardHtml: (id: string, nextHtml: string) => void;
-  onUpdateArtboardTweaks: (id: string, nextTweaks: TweakValues) => void;
+  onUpdateArtboardTweaks: (id: string, nextTweaks: TweakValues, linkKey?: string) => void;
   onUpdateSticky: (id: string, patch: Partial<StickyNoteItem>) => void;
   onUpdateHeading: (id: string, patch: Partial<CanvasHeadingItem>) => void;
   onUpdateShape: (id: string, patch: Partial<CanvasShapeItem>) => void;
@@ -122,6 +136,8 @@ function detectSizeMode(val: string | undefined): SizeMode {
 }
 
 export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
+  project,
+  commitProject,
   activeTab,
   onChangeTab,
   onClose,
@@ -132,6 +148,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   onResize,
   headings,
   artboards,
+  linkTargets = artboards,
   stickyNotes,
   shapes,
   domTreeMap = {},
@@ -149,6 +166,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   onEnterInspectArtboard,
   onDuplicateSelection,
   onAlignSelection,
+  previewTools,
   onCopyCode,
   onUpdateArtboardMeta,
   onUpdateArtboardHtml,
@@ -171,7 +189,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   const exactShape =
     selection?.kind === 'shape' ? shapes.find((sh) => sh.id === selection.id) || null : null;
 
-  const alignmentDisabled = innerElement ? innerElement.locked
+  const parentPlacement = !!innerElement?.parentLayout?.match(/flex|grid/) &&
+    (innerElement.isContainer || innerElement.styles.display === 'inline' || !innerElement.text.trim());
+  const alignmentDisabled = innerElement ? innerElement.locked || parentPlacement
     : exactShape ? exactShape.locked || shapes.length < 2
     : exactArtboard ? exactArtboard.locked || exactArtboard.hidden || artboards.filter(ab => !ab.hidden).length < 2
     : exactSticky?.locked || exactHeading?.locked;
@@ -179,6 +199,56 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
 
   const [expandedArtboards, setExpandedArtboards] = useState<Record<string, boolean>>({});
   const [expandedDomNodes, setExpandedDomNodes] = useState<Record<string, boolean>>({});
+  const [layerSearch, setLayerSearch] = useState('');
+  const [layerHeight, setLayerHeight] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem('open-design.layer-tree-height'));
+      if (value >= 72 && value <= 420) return value;
+    } catch { /* Some hosts disallow storage. */ }
+    return 168;
+  });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const search = layerSearch.trim().toLowerCase();
+  const matches = (name: string) => name.toLowerCase().includes(search);
+  const treeLabel = (node: DOMTreeNode) => node.label.replace(/^(Row|Column|Grid|Line|Arrow)\b/, name => t(name as 'Row' | 'Column' | 'Grid' | 'Line' | 'Arrow'));
+  const filterTree = (nodes: DOMTreeNode[]): DOMTreeNode[] => nodes.flatMap(node => {
+    if (matches(treeLabel(node) + ' ' + node.selector)) return [node];
+    const children = filterTree(node.children);
+    return children.length ? [{ ...node, children }] : [];
+  });
+  const target = innerElement?.selector;
+  const tree = exactArtboard && domTreeMap[exactArtboard.id];
+  const path = React.useMemo(() => {
+    const find = (nodes: DOMTreeNode[]): DOMTreeNode[] | undefined => {
+      for (const node of nodes) {
+        if (node.selector === target) return [node];
+        const rest = find(node.children);
+        if (rest) return [node, ...rest];
+      }
+    };
+    return target && tree ? find(tree) : undefined;
+  }, [target, tree]);
+  const pathKey = JSON.stringify(path?.map(node => node.selector));
+  React.useLayoutEffect(() => {
+    if (!path || !exactArtboard) return;
+    const id = exactArtboard.id;
+    setExpandedArtboards(m => ({ ...m, [id]: true }));
+    setExpandedDomNodes(m => ({ ...m, ...Object.fromEntries(path.slice(0, -1).map(n => [id + '::' + n.selector, true])) }));
+  }, [pathKey, exactArtboard?.id]);
+  React.useLayoutEffect(() => {
+    const area = treeRef.current;
+    const row = area?.querySelector<HTMLElement>('[data-layer-focus][aria-selected="true"]');
+    if (!area || !row) return;
+    const box = row.getBoundingClientRect(), viewport = area.getBoundingClientRect();
+    if (box.top < viewport.top || box.bottom > viewport.bottom) area.scrollTop += box.top - viewport.top - (viewport.height - box.height) / 2;
+  }, [expandedArtboards, expandedDomNodes, selection?.id, target, activeTab, search, layerHeight]);
+  const layerKey = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.click();
+    }
+  };
 
   const [codeScope, setCodeScope] = useState<'artboard' | 'element'>('artboard');
   const [codeDraft, setCodeDraft] = useState(selectedArtboard?.html || '');
@@ -280,7 +350,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
     nodes.map((node) => {
       const key = `${artboardId}::${node.selector}`;
       const hasChildren = node.children.length > 0;
-      const isExp = Boolean(expandedDomNodes[key]);
+      const isExp = Boolean(search || expandedDomNodes[key]);
       const isSelected =
         selection?.kind === 'artboard' &&
         selection.id === artboardId &&
@@ -289,7 +359,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
       return (
         <div key={key}>
           <div
-            style={{ paddingLeft: `${12 + depth * 12}px` }}
+            role="treeitem" data-layer-focus="" aria-selected={!!isSelected} tabIndex={0} onKeyDown={layerKey}
+            title={node.selector}
+            style={{ paddingLeft: `${12 + Math.min(depth, 8) * 12}px` }}
             className={`pr-2 py-0.5 rounded-md flex items-center gap-1 text-[11px] cursor-pointer ${
               isSelected
                 ? 'bg-[#2563EB]/12 text-[#2563EB] font-medium'
@@ -298,7 +370,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             onClick={(event) => onSelectDomNode?.(artboardId, node.selector, event.shiftKey)}
           >
             {hasChildren ? (
-              <button aria-label={t("Toggle child layers · {0}", node.label)} aria-expanded={isExp}
+              <button aria-label={t("Toggle child layers · {0}", treeLabel(node))} aria-expanded={isExp}
                 onClick={(e) => {
                   e.stopPropagation();
                   setExpandedDomNodes((m) => ({ ...m, [key]: !m[key] }));
@@ -314,8 +386,10 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             ) : (
               <span className="w-3.5 shrink-0" />
             )}
-            <span className="truncate font-mono-code text-[10.5px]">{node.label}</span>
+            <span className="truncate font-mono-code text-[10.5px]">{treeLabel(node)}</span>
           </div>
+          {node.limited && <p className="pl-6 text-[10.5px] text-[#77501A]">{node.tagName === 'svg'
+            ? t("SVG is one layer. Inspect its paths in Code.") : t("Deeper layers are available in Code.")}</p>}
           {hasChildren && isExp && renderDomNodes(artboardId, node.children, depth + 1)}
         </div>
       );
@@ -428,12 +502,22 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
       {/* Expandable Layer + Inner DOM Outline Tree */}
       {activeTab !== 'tweaks' && (
         <div className="shrink-0 border-b border-[#141413]/[0.08]">
-          <div className="max-h-[168px] overflow-y-auto studio-scroll px-2 py-1.5 space-y-0.5">
-            {headings.map((h) => {
+          <div className="flex items-center gap-2 px-2 pt-1.5">
+            <input type="search" value={layerSearch} aria-label={t("Search layers")} placeholder={t("Search layers")}
+              onChange={e => setLayerSearch(e.target.value)} className="h-6 flex-1 min-w-0 rounded bg-[#F3F3F1] px-2 text-[11px]" />
+            <input type="range" min={72} max={420} step={12} value={layerHeight} aria-label={t("Layer tree height")} title={t("Layer tree height")}
+              onChange={e => {
+                setLayerHeight(Number(e.target.value));
+                try { localStorage.setItem('open-design.layer-tree-height', e.target.value); } catch { /* Use the in-memory setting. */ }
+              }} className="w-14 h-3 accent-[#77746B]" />
+          </div>
+          <div role="tree" ref={treeRef} aria-label={t("Layers")} style={{ maxHeight: `min(${layerHeight}px, 35vh)` }} className="overflow-y-auto studio-scroll px-2 py-1.5 space-y-0.5">
+            {headings.filter(h => matches(h.text)).map((h) => {
               const active = selection?.kind === 'heading' && selection.id === h.id;
               return (
                 <button
                   key={h.id}
+                  data-layer-focus="" role="treeitem" aria-selected={active}
                   onClick={() => onSelect({ kind: 'heading', id: h.id })}
                   className={`w-full px-2 py-1 rounded-md text-left flex items-center gap-1.5 text-[11.5px] truncate cursor-pointer ${
                     active
@@ -448,11 +532,13 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             })}
             {artboards.map((ab) => {
               const active = selection?.kind === 'artboard' && selection.id === ab.id;
-              const domNodes = domTreeMap[ab.id] || [];
-              const isExp = Boolean(expandedArtboards[ab.id]);
+              const domNodes = filterTree(domTreeMap[ab.id] || []);
+              if (!matches(ab.title) && !domNodes.length) return null;
+              const isExp = Boolean((search && domNodes.length) || expandedArtboards[ab.id]);
               return (
                 <div key={ab.id}>
                   <div
+                    role="treeitem" data-layer-focus="" aria-selected={active && !innerElement} tabIndex={0} onKeyDown={layerKey}
                     onClick={() => onSelect({ kind: 'artboard', id: ab.id })}
                     className={`w-full px-1.5 py-1 rounded-md text-left flex items-center justify-between gap-1 text-[11.5px] cursor-pointer ${
                       active && !innerElement
@@ -494,11 +580,12 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </div>
               );
             })}
-            {stickyNotes.map((sn) => {
+            {stickyNotes.filter(sn => matches([sn.title, ...sn.bullets].join(' '))).map((sn) => {
               const active = selection?.kind === 'sticky' && selection.id === sn.id;
               return (
                 <button
                   key={sn.id}
+                  data-layer-focus="" role="treeitem" aria-selected={active}
                   onClick={() => onSelect({ kind: 'sticky', id: sn.id })}
                   className={`w-full px-2 py-1 rounded-md text-left flex items-center gap-1.5 text-[11.5px] truncate cursor-pointer ${
                     active
@@ -513,11 +600,12 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </button>
               );
             })}
-            {shapes.map((sh) => {
+            {shapes.filter(sh => matches(shapeName(sh.kind))).map((sh) => {
               const active = selection?.kind === 'shape' && selection.id === sh.id;
               return (
                 <button
                   key={sh.id}
+                  data-layer-focus="" role="treeitem" aria-selected={active}
                   onClick={() => onSelect({ kind: 'shape', id: sh.id })}
                   className={`w-full px-2 py-1 rounded-md text-left flex items-center gap-1.5 text-[11.5px] truncate cursor-pointer ${
                     active
@@ -626,15 +714,21 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
       {/* TAB 1: PROPERTIES */}
       {activeTab === 'properties' && (
         <div role="tabpanel" id={`${inspectorId}-panel`} aria-labelledby={`${inspectorId}-tab-${activeTab}`} className="flex-1 overflow-y-auto studio-scroll divide-y divide-[#141413]/[0.07]">
+          {exactArtboard?.html.includes('data-dc-missing-image') && (
+            <MissingImages key={exactArtboard.id} board={exactArtboard}
+              onUpdate={onUpdateArtboardHtml} />
+          )}
           {/* Case A: Inner DOM Element Selected inside an Artboard */}
           {innerElement && onUpdateInnerStyle ? (
             <>
               <div className="px-3.5 py-2 flex items-center justify-between gap-2 bg-[#F8FAFF]">
-                <span className="font-mono-code text-[11px] font-semibold text-[#2563EB] truncate">
+                <span title={innerElement.breadcrumb.join(' › ')} className="font-mono-code text-[11px] font-semibold text-[#2563EB] truncate">
                   {selectionLabel || innerElement.breadcrumb.join(' › ')}
                 </span>
                 {!multiElement && onSelectInnerParent && (
                   <button
+                    title={t("Select parent container")}
+                    disabled={innerElement.breadcrumb.length < 2}
                     onClick={onSelectInnerParent}
                     className="text-[11px] text-[#5E5D59] hover:text-[#141413] bg-white border border-[#141413]/[0.09] px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 cursor-pointer shrink-0"
                   >
@@ -644,6 +738,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 )}
               </div>
 
+              {parentPlacement && <p className="px-3.5 py-1.5 text-[11px] text-[#73501B]">
+                {t("The parent {0} layout controls placement.", innerElement.parentLayout || '')}
+              </p>}
               {innerElement.isTextEditable && onUpdateInnerText && (
                 <PropSection title={t("Content")}>
                   <textarea
@@ -878,6 +975,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     <div className="flex items-center gap-1 w-full">
                       <CompactNumber
                         value={parsePx(innerElement.styles.paddingTop, 0)}
+                        mixed={innerElement.mixedStyles.some(key => key.startsWith('padding'))}
                         suffix="px"
                         onChange={(v) => onUpdateInnerStyle({ padding: `${v}px` })}
                       />
@@ -911,7 +1009,8 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           <input
                             type="number"
                             min={0}
-                            value={parsePx(innerElement.styles[side.k], 0)}
+                            value={innerElement.mixedStyles.includes(side.k) ? '' : parsePx(innerElement.styles[side.k], 0)}
+                            placeholder={t('Mixed')}
                             onChange={(e) =>
                               onUpdateInnerStyle({ [side.k]: `${Math.max(0, Number(e.target.value))}px` })
                             }
@@ -956,6 +1055,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     <PropRow label={t("Color")}>
                       <ColorPicker showLabel
                         label={t("Text color")} category="text" mixed={innerElement.mixedStyles.includes('color')} value={innerElement.styles.color || '#141413'}
+                        contrast={innerElement.textContrast}
                         onChange={(c) => onUpdateInnerStyle({ color: c })}
                       />
                     </PropRow>
@@ -970,6 +1070,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     <div className="flex items-center gap-1 w-full">
                       <ColorPicker showLabel
                         value={innerElement.styles.backgroundColor || ''}
+                        mixed={innerElement.mixedStyles.includes('backgroundColor')}
                         label={t("Fill")}
                         onChange={(c) => onUpdateInnerStyle({ backgroundColor: c })}
                         fullWidth
@@ -1005,6 +1106,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   <PropRow label={t("Radius")}>
                     <CompactNumber
                       value={parsePx(innerElement.styles.borderRadius, 0)}
+                      mixed={innerElement.mixedStyles.some(key => key === 'borderRadius' || key.endsWith('-radius'))}
                       suffix="px"
                       min={0}
                       max={999}
@@ -1020,7 +1122,9 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           : ((innerElement.styles.borderStyle as 'solid' | 'dashed' | 'dotted') || 'solid')
                       }
                       onChange={(bs) => {
-                        if (bs === 'none') {
+                        if (multiElement) {
+                          onUpdateInnerStyle({ borderStyle: bs });
+                        } else if (bs === 'none') {
                           onUpdateInnerStyle({ borderWidth: '0px', borderStyle: 'none' });
                         } else {
                           const curW = parsePx(innerElement.styles.borderWidth, 0);
@@ -1040,6 +1144,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           <CompactNumber
                             label={t("Border width")}
                             value={parsePx(innerElement.styles.borderWidth, 1)}
+                            mixed={innerElement.mixedStyles.some(key => key === 'borderWidth' || key.endsWith('-width'))}
                             suffix="px"
                             min={1}
                             max={12}
@@ -1047,6 +1152,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           />
                           <ColorPicker showLabel
                             label={t("Stroke")} category="border" value={innerElement.styles.borderColor || '#D4D4D0'}
+                            mixed={innerElement.mixedStyles.some(key => key === 'borderColor' || /^border-.+-color$/.test(key))}
                             onChange={(c) => onUpdateInnerStyle({ borderColor: c })}
                           />
                         </div>
@@ -1055,6 +1161,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </div>
               </PropSection>
 
+              <StyleDetails key={'details-' + innerKey} element={innerElement} update={onUpdateInnerStyle}/>
               {/* Effects Section (collapsible via + button) */}
               <div className="px-3.5 py-2.5">
                 <div className="flex items-center justify-between">
@@ -1091,6 +1198,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 )}
               </div>
 
+              {selectedArtboard && innerElement && <CropExport key={innerKey} board={selectedArtboard} element={innerElement} crop={previewTools.crop}/>}
               {/* Link Section (URL input + Artboard destination) */}
               {!multiElement && onUpdateInnerAttr && (
                 <PropSection title={t("Link")}>
@@ -1117,7 +1225,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                         className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] text-[11.5px] outline-none"
                       >
                         <option value="">{t("None")}</option>
-                        {artboards.map((ab) => (
+                        {linkTargets.map((ab) => (
                           <option key={ab.id} value={ab.id}>
                             {ab.title}
                           </option>
@@ -1197,12 +1305,11 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             <>
               <PropSection title={t("Artboard")}>
                 <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={exactArtboard.title}
-                    onChange={(e) =>
-                      onUpdateArtboardMeta(exactArtboard.id, { title: e.target.value })
-                    }
+                  <RenameInput key={exactArtboard.id + ':' + exactArtboard.title}
+                    autoFocus={false}
+                    name={exactArtboard.title}
+                    label={t("Rename artboard")}
+                    onFinish={next => { if (next) onUpdateArtboardMeta(exactArtboard.id, { title: next }); }}
                     className="w-full h-7 px-2 rounded-md bg-[#F3F3F1] border border-transparent focus:border-[#2563EB] text-[12px] text-[#141413] outline-none"
                   />
                   {onEnterInspectArtboard && (
@@ -1235,7 +1342,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       value={Math.round(exactArtboard.height)}
                       suffix="px"
                       min={180}
-                      max={2400}
+                      max={Math.max(2400, exactArtboard.height)}
                       onChange={(v) =>
                         onUpdateArtboardMeta(exactArtboard.id, { height: Math.max(180, v) })
                       }
@@ -1279,6 +1386,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 </div>
               </PropSection>
 
+              <BoardLayout key={exactArtboard.id} board={exactArtboard} boards={artboards} update={onUpdateArtboardMeta}/>
               <PropSection title={t("Appearance")}>
                 <div className="space-y-2">
                   <PropRow label={t("Opacity")}>
@@ -1430,7 +1538,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   </PropRow>
                   <PropRow label={t("Color")}>
                     <ColorPicker showLabel
-                      label={t("Text color")} category="text" value={exactHeading.color || '#141413'}
+                      label={t("Text color")} category="text" value={exactHeading.color || (exactHeading.kind === 'text' ? '#191919' : '#141413')} contrast={null}
                       onChange={(c) => onUpdateHeading(exactHeading.id, { color: c })}
                     />
                   </PropRow>
@@ -1564,6 +1672,8 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                   <span>{copiedCode ? t("Copied") : t("Copy")}</span>
                 </button>
               </div>
+              {!multiElement && !codeDirty && <StyleSources key={'sources-' + innerKey} board={selectedArtboard}
+                element={innerElement} parent={onSelectInnerParent} update={onUpdateInnerStyle} updateHtml={onUpdateArtboardHtml}/>}
               {codeScope === 'element' && innerElement && onReplaceInnerHtml ? (
                 <div className="flex-1 flex flex-col min-h-0">
                   <div className="flex-1 flex min-h-0 bg-[#1A1A18] overflow-hidden">
@@ -1649,6 +1759,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
       {/* TAB 3: TWEAKS (auto-saves locally — NEVER sends chat messages!) */}
       {activeTab === 'tweaks' && (
         <div role="tabpanel" id={`${inspectorId}-panel`} aria-labelledby={`${inspectorId}-tab-${activeTab}`} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <ProjectSources key={project.id + JSON.stringify(project.designSources)} project={project} commit={commitProject}/>
           {selectedArtboard ? (
             <>
               <div className="px-3.5 py-2 bg-[#F8F7F4] border-b border-[#141413]/[0.07] text-[11.5px]">
@@ -1656,9 +1767,10 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               </div>
 
               <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-3.5 space-y-4">
+                <TweakBuilder key={selectedArtboard.id} board={selectedArtboard} boards={artboards} commit={commitProject}/>
                 {(selectedArtboard.tweakControls || []).length === 0 ? (
                   <p className="text-[11.5px] leading-relaxed text-[#8C8A82]">
-                    {t("No tweaks yet. Ask your assistant to add color and spacing controls to this artboard.")}
+                    {t("Create a control from a color, spacing or font size, or ask your assistant to add one.")}
                   </p>
                 ) : (
                   groupTweakControls(selectedArtboard.tweakControls || []).map(([section, controls]) => (
@@ -1669,8 +1781,8 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                           key={control.key}
                           control={control}
                           value={selectedArtboard.tweaks[control.key] ?? control.default}
-                          onChange={(v) =>
-                            onUpdateArtboardTweaks(selectedArtboard.id, { ...selectedArtboard.tweaks, [control.key]: v })
+                          onChange={(v, reset) =>
+                            onUpdateArtboardTweaks(selectedArtboard.id, { ...selectedArtboard.tweaks, [control.key]: v }, reset ? undefined : control.key)
                           }
                         />
                       ))}
@@ -1705,7 +1817,7 @@ function groupTweakControls(controls: TweakControl[]): [string, TweakControl[]][
 }
 
 /** One agent-declared lever, rendered by its editor type (color / range / enum / boolean / text). */
-const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange: (v: TweakValue) => void }> = ({
+const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange: (v: TweakValue, reset?: boolean) => void }> = ({
   control,
   value,
   onChange,
@@ -1722,6 +1834,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
       : String(value);
   return (
     <div className="group/tweak">
+      {control.linkedBoardIds && <p className="mb-1 text-[10.5px] text-[#706E68]">{t('Edits affect linked artboards. Reset affects this one only.')}</p>}
       <div className="flex justify-between items-center mb-1.5 gap-2">
         <div className="flex min-h-5 min-w-0 items-center gap-1">
           <span className="font-medium text-[#141413] truncate">{control.label}</span>
@@ -1730,7 +1843,7 @@ const TweakField: React.FC<{ control: TweakControl; value: TweakValue; onChange:
               type="button"
               title={t("Reset {0}", control.label)}
               aria-label={t("Reset {0}", control.label)}
-              onClick={() => onChange(control.default)}
+              onClick={() => onChange(control.default, true)}
               className="inline-flex size-5 shrink-0 items-center justify-center rounded text-[#73716A] opacity-0 pointer-events-none group-hover/tweak:opacity-100 group-hover/tweak:pointer-events-auto group-focus-within/tweak:opacity-100 group-focus-within/tweak:pointer-events-auto hover:bg-[#F3F3F1] hover:text-[#141413] active:bg-[#E8E8E6] cursor-pointer"
             >
               <RotateCcw size={12} />
@@ -1822,13 +1935,14 @@ const PropRow: React.FC<{
 
 const CompactNumber: React.FC<{
   label?: string;
+  mixed?: boolean;
   prefix?: string;
   value: number;
   suffix?: string;
   min?: number;
   max?: number;
   onChange: (v: number) => void;
-}> = ({ label, prefix, value, suffix, min, max, onChange }) => (
+}> = ({ label, prefix, value, suffix, min, max, onChange, mixed }) => (
   <div className="w-full h-7 rounded-md bg-[#F3F3F1] border border-transparent focus-within:border-[#2563EB] flex items-center px-2">
     {prefix && <span className="text-[10.5px] text-[#8C8A82] shrink-0 mr-1">{prefix}</span>}
     <input
@@ -1836,7 +1950,8 @@ const CompactNumber: React.FC<{
       aria-label={label}
       min={min}
       max={max}
-      value={Number.isFinite(value) ? value : 0}
+      value={mixed ? '' : Number.isFinite(value) ? value : 0}
+      placeholder={mixed ? t('Mixed') : undefined}
       onChange={(e) => onChange(Number(e.target.value))}
       className="w-full bg-transparent text-[11.5px] font-mono-code text-[#141413] outline-none"
     />

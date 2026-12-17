@@ -1,6 +1,7 @@
 import { serviceMessage } from './serviceMessage';
 import { getLanguage, setHostLocale, subscribeLanguage, t } from './i18n';
 import { LanguagePicker } from './components/LanguagePicker';
+import { StartProject, type NewProject } from './components/StartProject';
 import { RELEASE_VERSION as releaseVersion } from './utils/releaseInfo';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
@@ -10,14 +11,19 @@ import {
 } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { ArtboardItem, CanvasComment, DesignProject } from './types/design';
 import { EMPTY_PROJECT } from './data/templates';
+import { createProjectSaves, type SaveStatus } from './utils/projectSaves';
+import { changeComments, commentRequest, type SendComments } from './utils/review';
+import type { HistoryService } from './types/review';
 import { migrateFreehand } from './utils/freehand';
+import { sameContent } from './utils/mergeProject';
 import { projectThumbnail, switchProjectPage, syncProjectPages } from './utils/pageHelpers';
 import { CanvasViewReport, ExportArtboardFormat, InfiniteDesignCanvas } from './components/InfiniteDesignCanvas';
 
 import { writeBrowserClipboard, type ClipboardFormats } from './utils/canvasClipboard';
 import { buildSharePreview } from './utils/sharePreview';
 import { previewLink, publishEndpoint } from './utils/publish';
-import { projectArchive, renderBoardFiles, exportBaseName } from './utils/exportFiles';
+import { deliveryArchive, projectArchive, renderBoardFiles, exportBaseName } from './utils/exportFiles';
+import type { PreviewTools, PdfPaper } from './utils/outputOptions';
 import { downloadFile } from './utils/downloadFile';
 import { FeedbackDialog } from './components/FeedbackDialog';
 import { UpdateNotice } from './components/UpdateNotice';
@@ -78,10 +84,16 @@ export default function McpApp() {
   const [hasBoards, setHasBoards] = useState<boolean | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string>();
   const [projectList, setProjectList] = useState<ProjectSummary[]>([]);
+  // undefined means the host supplied no chat identity, null means an identified chat with no link.
+  const [chatProjectId, setChatProjectId] = useState<string | null>();
+  const [linkingProject, setLinkingProject] = useState(false);
+  const linkRevision = useRef(0);
   const [selectedArtboardId, setSelectedArtboardId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ artboardId: string; nonce: number } | null>(null);
   const [fitRequestNonce, setFitRequestNonce] = useState(0);
-  const [historyResetKey, setHistoryResetKey] = useState(0);
+  const [historyReset, setHistoryReset] = useState<{ undo?: DesignProject }>();
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>();
+  const [recovered, setRecovered] = useState<DesignProject>();
   const [canSendMessage, setCanSendMessage] = useState(false);
   const [codexHost, setCodexHost] = useState(false);
   const [openedInline, setOpenedInline] = useState(false);
@@ -93,6 +105,7 @@ export default function McpApp() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [updatePrepared, setUpdatePrepared] = useState(false);
   const [canInstall, setCanInstall] = useState(false);
+  const [installSource, setInstallSource] = useState('unknown');
   const [managedByCodex, setManagedByCodex] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
 
@@ -109,13 +122,6 @@ export default function McpApp() {
   const loadedProjectIdRef = useRef<string | null>(null);
   const requestedProjectIdRef = useRef<string | null>(null);
   const fetchSeqRef = useRef(0);
-  // Authoritative server revision per project, so consecutive saves chain and stale ones are refused
-  const latestRevMapRef = useRef<Map<string, number>>(new Map());
-  const authGenMapRef = useRef<Map<string, number>>(new Map());
-  const pendingSavesRef = useRef<Map<string, { project: DesignProject; gen: number }>>(new Map());
-  const saveTimersRef = useRef<Map<string, number>>(new Map());
-  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
-  const savesInFlightRef = useRef(0);
   const lastActivitySeqRef = useRef<number | null>(null);
   const viewRef = useRef<CanvasViewReport | null>(null);
   const editsRef = useRef(0);
@@ -148,108 +154,65 @@ export default function McpApp() {
     return null;
   }, []);
 
-  const staleReloadRef = useRef<(pid: string) => void>(() => {});
-
-  const flushProjectSave = useCallback(
-    (projectId: string) => {
-      const timer = saveTimersRef.current.get(projectId);
-      if (timer !== undefined) {
-        window.clearTimeout(timer);
-        saveTimersRef.current.delete(projectId);
-      }
-      const entry = pendingSavesRef.current.get(projectId);
-      if (!entry) return saveChainRef.current;
-      pendingSavesRef.current.delete(projectId);
-
-      savesInFlightRef.current += 1;
-      saveChainRef.current = saveChainRef.current
-        .then(async () => {
-          const curGen = authGenMapRef.current.get(projectId) || 0;
-          if (entry.gen < curGen) return;
-          const latestRev = latestRevMapRef.current.get(projectId) ?? entry.project.revision ?? 0;
-          const toSend = syncProjectPages({ ...entry.project, revision: latestRev });
-          const res = await callTool('app_save_board', { project: toSend as unknown as Record<string, unknown> });
-          const sc = res?.structuredContent as { ok?: boolean; stale?: boolean; revision?: number } | undefined;
-          if (sc?.ok && typeof sc.revision === 'number') {
-            latestRevMapRef.current.set(projectId, sc.revision);
-            setProject((cur) => (cur.id === projectId ? { ...cur, revision: sc.revision } : cur));
-          } else if (sc?.stale) {
-            showToast(t("Synced the latest changes from your assistant"));
-            staleReloadRef.current(projectId);
-          }
-        })
-        .catch(() => {
-          showToast(t("Could not save. The canvas lost its connection to the local service."));
-        })
-        .finally(() => {
-          savesInFlightRef.current -= 1;
-        });
-      return saveChainRef.current;
+  const [saves] = useState(() => createProjectSaves({
+    read: async projectId => {
+      const result = await callTool('app_get_board', { projectId });
+      const project = result?.structuredContent?.project as DesignProject | undefined;
+      if (!project || project.id !== projectId || result?.isError) throw Error('Cannot read canvas');
+      return migrateFreehand(project);
     },
-    [callTool, showToast],
-  );
-
-  const flushAllPendingSaves = useCallback(() => {
-    for (const id of Array.from(pendingSavesRef.current.keys())) flushProjectSave(id);
-    return saveChainRef.current;
-  }, [flushProjectSave]);
-
-  const cancelPendingSave = useCallback((projectId?: string) => {
-    if (!projectId) return;
-    authGenMapRef.current.set(projectId, (authGenMapRef.current.get(projectId) || 0) + 1);
-    const timer = saveTimersRef.current.get(projectId);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      saveTimersRef.current.delete(projectId);
-    }
-    pendingSavesRef.current.delete(projectId);
-  }, []);
-
-  const scheduleProjectSave = useCallback(
-    (nextProject: DesignProject) => {
-      const pid = nextProject.id;
-      if (pid === EMPTY_PROJECT.id) return;
-      const gen = authGenMapRef.current.get(pid) || 0;
-      pendingSavesRef.current.set(pid, { project: nextProject, gen });
-      const prevTimer = saveTimersRef.current.get(pid);
-      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
-      const timer = window.setTimeout(() => {
-        saveTimersRef.current.delete(pid);
-        flushProjectSave(pid);
-      }, 320);
-      saveTimersRef.current.set(pid, timer);
+    write: async project => {
+      const result = await callTool('app_save_board', { project });
+      if (!result?.structuredContent || result.isError) throw Error('Cannot save canvas');
+      return result.structuredContent;
     },
-    [flushProjectSave],
-  );
+    display: (next, reset) => {
+      if (projectRef.current.id !== next.id) return;
+      if (reset) setHistoryReset(reset);
+      setProject(next);
+    },
+    copyTitle: title => t("{0} (recovered copy)", title),
+    onCopy: copy => {
+      setRecovered(copy);
+      setProjectList(prev => [ { id: copy.id, title: copy.title, canvasTitle: copy.canvasTitle,
+        artboardCount: copy.artboards.length }, ...prev.filter(item => item.id !== copy.id) ]);
+    },
+    onStatus: setSaveStatus,
+  }));
+  const flushAllPendingSaves = saves.flushAll;
 
-  /**
-   * Load a canvas. `fromAgent`: the server copy is newer because the agent wrote it, so local
-   * pending edits and the undo history (which would revert the agent's work) are dropped.
-   */
+  // Reads never discard an edit that started while the request was in flight.
   const fetchBoardFromServer = useCallback(
     async (projectId?: string, forceFit = false, fromAgent = false) => {
       const mySeq = ++fetchSeqRef.current;
       requestedProjectIdRef.current = projectId || null;
       if (projectId !== loadedProjectIdRef.current) setHasBoards(null);
-      if (fromAgent) cancelPendingSave(projectId || loadedProjectIdRef.current || undefined);
-      else await flushAllPendingSaves();
+      if (!fromAgent) await flushAllPendingSaves();
 
       try {
+        const linkAtStart = linkRevision.current;
         const res = await callTool('app_get_board', projectId ? { projectId } : {});
         if (mySeq !== fetchSeqRef.current) return;
         const sc = res?.structuredContent as
-          | { project?: DesignProject | null; projects?: ProjectSummary[]; boardsDir?: string; activity?: AgentActivity | null }
+          | { project?: DesignProject | null; projects?: ProjectSummary[]; boardsDir?: string; activity?: AgentActivity | null; chatProjectId?: string | null }
           | undefined;
         if (!sc || res?.isError) throw new Error(t("Cannot read this canvas"));
+        if (typeof res?.structuredContent?.installSource === 'string') setInstallSource(res.structuredContent.installSource);
         if (sc.projects) setProjectList(sc.projects);
+        if (linkAtStart === linkRevision.current) setChatProjectId(sc.chatProjectId);
         if (!sc.project || projectId !== sc.project.id) {
           setHasBoards(false);
           loadedProjectIdRef.current = null;
           setProject(EMPTY_PROJECT);
           return;
         }
-        setHasBoards(true);
         const switched = loadedProjectIdRef.current !== sc.project.id;
+        const previousRevision = projectRef.current.revision ?? 0;
+        if (!switched && (saves.has(sc.project.id) || (sc.project.revision ?? 0) < previousRevision)) {
+          setHasBoards(true);
+          return;
+        }
+        setHasBoards(true);
         loadedProjectIdRef.current = sc.project.id;
         pinBrowserProject(sc.project.id);
         if (switched) {
@@ -258,11 +221,20 @@ export default function McpApp() {
           setFocusRequest(null);
         }
         lastActivitySeqRef.current = sc.activity?.projectId === sc.project.id ? sc.activity.seq : 0;
-        if (typeof sc.project.revision === 'number') latestRevMapRef.current.set(sc.project.id, sc.project.revision);
         const link = initialLinkRef.current;
         const linked = link && (!link.get('project') || link.get('project') === sc.project.id);
         const incoming = migrateFreehand(sc.project);
-        const loaded = linked && link.get('page') ? switchProjectPage(incoming, link.get('page')!) : incoming;
+        // Changing the page in another window is a view choice. Accept its
+        // revision without moving this window or dropping its local history.
+        if (fromAgent && !linked && !switched && projectRef.current.activePageId) {
+          const localView = switchProjectPage(incoming, projectRef.current.activePageId);
+          if (sameContent(projectRef.current, localView)) {
+            setProject(localView);
+            return;
+          }
+        }
+        const loaded = saves.resume(incoming.id) ??
+          (linked && link.get('page') ? switchProjectPage(incoming, link.get('page')!) : incoming);
         // A peer can draw the first board through app_save_board without an
         // agent focus request. Fit that transition once, not on every poll.
         const firstVisible = !projectRef.current.artboards.some(board => !board.hidden)
@@ -276,7 +248,8 @@ export default function McpApp() {
             setFocusRequest({ artboardId, nonce: Date.now() });
           }
         }
-        if (fromAgent && !switched) setHistoryResetKey((k) => k + 1);
+        if (switched) setHistoryReset(undefined);
+        else if ((incoming.revision ?? 0) > previousRevision) setHistoryReset({});
         if ((switched || firstVisible) && !(linked && link.get('artboard'))) {
           setSelectedArtboardId(loaded.artboards.find(board => !board.hidden)?.id || null);
         }
@@ -291,12 +264,8 @@ export default function McpApp() {
         showToast(err instanceof Error ? err.message : t("Could not load the canvas"));
       }
     },
-    [callTool, cancelPendingSave, flushAllPendingSaves, showToast],
+    [callTool, saves, flushAllPendingSaves, showToast],
   );
-
-  staleReloadRef.current = (pid: string) => {
-    if (pid === requestedProjectIdRef.current) void fetchBoardFromServer(pid, false, true);
-  };
 
   const focusArtboard = useCallback((artboardId: string) => {
     setSelectedArtboardId(artboardId);
@@ -408,12 +377,17 @@ export default function McpApp() {
   }, [project.id, project.title]);
 
   useEffect(() => {
-    const onBeforeUnload = () => {
-      flushAllPendingSaves();
+    const retry = () => { void saves.flushAll(); };
+    const onLeave = () => { saves.cacheAll(); retry(); };
+    window.addEventListener('online', retry);
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('beforeunload', onLeave);
     };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [flushAllPendingSaves]);
+  }, [saves]);
 
   useEffect(() => {
     if (connection !== 'host' && connection !== 'browser') return;
@@ -488,35 +462,37 @@ export default function McpApp() {
         const pid = loadedProjectIdRef.current;
         if (!pid || requestedProjectIdRef.current !== pid) return;
         const seq = fetchSeqRef.current;
+        const linkAtStart = linkRevision.current;
         const res = await callTool('app_poll', {
           projectId: pid,
           view: viewRef.current ? { ...viewRef.current, edits: editsRef.current } : {},
         });
-        const sc = res?.structuredContent as { revision?: number; activity?: AgentActivity | null } | undefined;
+        const sc = res?.structuredContent as { revision?: number; activity?: AgentActivity | null; chatProjectId?: string | null } | undefined;
         if (!sc || stopped || fetchSeqRef.current !== seq) return;
         failures = 0;
         setDisconnected(false);
+        if (linkAtStart === linkRevision.current) setChatProjectId(sc.chatProjectId);
         const act = sc.activity;
-        const known = latestRevMapRef.current.get(pid) ?? 0;
+        const known = projectRef.current.revision ?? 0;
         if (act?.projectId === pid && lastActivitySeqRef.current !== null && act.seq > lastActivitySeqRef.current) {
           // Opening a second view records activity too. Only a newer document
           // can supersede our pending drag and invalidate the undo stack.
           if (typeof sc.revision === 'number' && sc.revision <= known) {
             lastActivitySeqRef.current = act.seq;
-            if (act.focusArtboardId && !pendingSavesRef.current.has(pid) && !savesInFlightRef.current) {
+            if (act.focusArtboardId && !saves.has(pid)) {
               focusArtboard(act.focusArtboardId);
             }
             return;
           }
           // A poll can see our own write before its save reply updates the
           // known revision. Leave the activity unconsumed until the next poll.
-          if (savesInFlightRef.current > 0) return;
+          if (saves.has(pid)) return;
           await fetchBoardFromServer(pid, false, true);
-          if (requestedProjectIdRef.current === pid && act.focusArtboardId) focusArtboard(act.focusArtboardId);
+          if (requestedProjectIdRef.current === pid && !saves.has(pid) && act.focusArtboardId) focusArtboard(act.focusArtboardId);
           return;
         }
         if (typeof sc.revision === 'number' && sc.revision > known &&
-            !pendingSavesRef.current.has(pid) && savesInFlightRef.current === 0) {
+            !saves.has(pid)) {
           await fetchBoardFromServer(pid, false, true);
         }
       } catch {
@@ -530,18 +506,18 @@ export default function McpApp() {
     const id = window.setInterval(tick, POLL_MS);
     tick();
     return () => { stopped = true; window.clearInterval(id); };
-  }, [connection, compactHost, callTool, fetchBoardFromServer, focusArtboard]);
+  }, [connection, compactHost, callTool, fetchBoardFromServer, focusArtboard, saves]);
 
   const updateProject = useCallback(
     (updater: (prev: DesignProject) => DesignProject) => {
       editsRef.current += 1;
       setProject((prev) => {
         const next = syncProjectPages(updater(prev));
-        scheduleProjectSave(next);
+        if (prev.id !== EMPTY_PROJECT.id) saves.enqueue(prev, next);
         return next;
       });
     },
-    [scheduleProjectSave],
+    [saves],
   );
 
   const handleViewStateChange = useCallback((view: CanvasViewReport) => {
@@ -557,7 +533,11 @@ export default function McpApp() {
         return false;
       }
       try {
-        await flushAllPendingSaves();
+        const id = projectRef.current.id;
+        if (!await saves.flush(id) || projectRef.current.id !== id) {
+          showToast(t("Check the saved canvas before sending this comment."));
+          return false;
+        }
         const res = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
         if (res?.isError) {
           showToast(t("The host declined the message"));
@@ -570,7 +550,7 @@ export default function McpApp() {
         return false;
       }
     },
-    [canSendMessage, flushAllPendingSaves, showToast],
+    [canSendMessage, saves, showToast],
   );
 
   const handleToggleFullscreen = useCallback(async () => {
@@ -593,16 +573,43 @@ export default function McpApp() {
     [fetchBoardFromServer],
   );
 
-  const handleCreateProject = useCallback(async () => {
+  async function linkProject() {
+    if (connection !== 'host' || chatProjectId === undefined || linkingProject) return;
+    const projectId = project.id;
+    if (requestedProjectIdRef.current !== projectId) return;
+    setLinkingProject(true);
+    try {
+      const result = await callTool('app_link_project', { projectId, expectedProjectId: chatProjectId });
+      if (requestedProjectIdRef.current !== projectId) return;
+      const reply = result?.structuredContent;
+      if (result?.isError || !reply || (typeof reply.chatProjectId !== 'string' && reply.chatProjectId !== null)) {
+        throw Error('Missing chat link');
+      }
+      // A poll that started before acknowledgement may still report the previous link.
+      linkRevision.current++;
+      setChatProjectId(reply.chatProjectId);
+      showToast(reply.linked ? t("Linked this project to the current chat") : t("The chat switched projects. Check the link before trying again."));
+    } catch {
+      if (requestedProjectIdRef.current === projectId) showToast(t("Could not link this project. Try again."));
+    } finally {
+      setLinkingProject(false);
+    }
+  }
+
+  const handleCreateProject = useCallback(async (kind: NewProject) => {
     const seq = ++fetchSeqRef.current;
     requestedProjectIdRef.current = null;
     await flushAllPendingSaves();
     try {
-      const res = await callTool('app_create_project', { title: t("New canvas {0}", projectList.length + 1) });
-      const sc = res?.structuredContent as { project?: DesignProject; projects?: ProjectSummary[]; boardsDir?: string } | undefined;
+      const res = await callTool('app_create_project', {
+        title: typeof kind === 'object' ? kind.board.title : t("New canvas {0}", projectList.length + 1),
+        starter: kind === 'example', language: getLanguage(),
+      });
+      const sc = res?.structuredContent as { project?: DesignProject; projects?: ProjectSummary[]; boardsDir?: string; chatProjectId?: string | null } | undefined;
       if (seq !== fetchSeqRef.current) return;
       if (sc?.projects) setProjectList(sc.projects);
       if (!sc?.project) throw new Error(t("Cannot create a canvas"));
+      setChatProjectId(sc.chatProjectId);
       setHasBoards(true);
       requestedProjectIdRef.current = sc.project.id;
       loadedProjectIdRef.current = sc.project.id;
@@ -611,16 +618,20 @@ export default function McpApp() {
       viewRef.current = null;
       editsRef.current = 0;
       setFocusRequest(null);
-      latestRevMapRef.current.set(sc.project.id, sc.project.revision ?? 1);
+      setHistoryReset(undefined);
       setProject(sc.project);
-      setSelectedArtboardId(sc.project.artboards[0]?.id || null);
+      if (typeof kind === 'object') {
+        updateProject(prev => ({ ...prev, artboards: [kind.board] }));
+        setSelectedArtboardId(kind.board.id);
+        if (kind.notice) showToast(kind.notice, undefined, 12000);
+      } else setSelectedArtboardId(sc.project.artboards[0]?.id || null);
       setFitRequestNonce((n) => n + 1);
     } catch {
       if (seq !== fetchSeqRef.current) return;
       requestedProjectIdRef.current = loadedProjectIdRef.current;
       showToast(t("Could not create a canvas"));
     }
-  }, [callTool, flushAllPendingSaves, projectList.length, showToast]);
+  }, [callTool, flushAllPendingSaves, projectList.length, showToast, updateProject]);
 
   const handleRevealPath = useCallback(
     async (filePath: string) => {
@@ -636,19 +647,19 @@ export default function McpApp() {
   );
 
   const exportBoard = useCallback((board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2,
-    destination: 'clipboard' | 'file', fileName = board.fileName, selector?: string) =>
+    destination: 'clipboard' | 'file', fileName = board.fileName, selector?: string, paper?: PdfPaper) =>
     callTool('app_export_artboard', {
-      format, fileName, html: board.html, width: board.width, height: board.height, scale, selector, destination,
+      format, fileName, html: board.html, width: board.width, height: board.height, scale, selector, destination, paper,
     }), [callTool]);
 
-  const renderBoardData = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string) => {
-    const result = await exportBoard(board, format, scale, 'clipboard', board.fileName, selector);
+  const renderBoardData = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string, paper?: PdfPaper) => {
+    const result = await exportBoard(board, format, scale, 'clipboard', board.fileName, selector, paper);
     const output = result?.structuredContent as { ok?: boolean; data?: string; error?: string } | undefined;
     if (!output?.ok || !output.data) throw new Error(serviceMessage(output?.error) || t("Could not prepare the artboard file"));
     return output.data;
   }, [exportBoard]);
-  const renderBoard = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string) =>
-    Uint8Array.from(atob(await renderBoardData(board, format, scale, selector)), ch => ch.charCodeAt(0)), [renderBoardData]);
+  const renderBoard = useCallback(async (board: ArtboardItem, format: ExportArtboardFormat | 'svg', scale: 1 | 2, selector?: string, paper?: PdfPaper) =>
+    Uint8Array.from(atob(await renderBoardData(board, format, scale, selector, paper)), ch => ch.charCodeAt(0)), [renderBoardData]);
 
   const saveFile = useCallback(async (fileName: string, mime: string, makeBlob: () => Promise<Blob>, saveLocally: () => Promise<ToolResult>) => {
     try {
@@ -657,7 +668,7 @@ export default function McpApp() {
         showToast(t("Preparing file…"), undefined, 30000);
         const result = await saveLocally();
         const out = result?.structuredContent as { ok?: boolean; filePath?: string; error?: string } | undefined;
-        if (!out?.ok || !out.filePath) throw new Error(serviceMessage(out?.error) || t("Could not save the export"));
+        if (!out?.ok || !out.filePath) throw new Error(serviceMessage(out?.error || result?.content?.find(item => item.type === 'text')?.text) || t("Could not save the export"));
         const filePath = out.filePath;
         showToast(t("Saved to ") + filePath, { label: t("Show file"), onClick: () => handleRevealPath(filePath) }, 10000);
         return true;
@@ -670,6 +681,32 @@ export default function McpApp() {
       return false;
     }
   }, [codexBrowserPanel, handleRevealPath, showToast]);
+
+  const previewTools = React.useMemo<PreviewTools>(() => ({
+    async svg(board, selector) {
+      return new TextDecoder().decode(await renderBoard(board, 'svg', 2, selector));
+    },
+    async pages(board, paper) {
+      const { PDFDocument } = await import('pdf-lib');
+      return (await PDFDocument.load(await renderBoard(board,'pdf',1,undefined,paper))).getPageCount();
+    },
+    async crop(board, selector, options, save) {
+      const mime = 'image/' + options.format;
+      const fileName = exportBaseName(board.fileName) + '-selection.' + options.format;
+      const request = (destination: 'clipboard'|'file') => callTool('app_export_artboard', {
+        ...options, selector, fileName, html: board.html, width: board.width, height: board.height, destination,
+      });
+      const render = async () => {
+        const result = (await request('clipboard'))?.structuredContent;
+        if (!result?.ok || typeof result.data !== 'string') throw Error(serviceMessage(String(result?.error || '')) || t("Export failed"));
+        return result.data;
+      };
+      if (!save) return 'data:' + mime + ';base64,' + await render();
+      const ok = await saveFile(fileName, mime, async () =>
+        new Blob([Uint8Array.from(atob(await render()), c => c.charCodeAt(0))],{type:mime}), () => request('file'));
+      return ok ? 'saved' : '';
+    },
+  }), [renderBoard, callTool, saveFile]);
 
   async function openLinkInHost(url: string) {
     const host = appRef.current;
@@ -688,11 +725,17 @@ export default function McpApp() {
       () => callTool('app_save_feedback', { details, language }));
   }
 
-  const exportProjectFile = useCallback(async (project: DesignProject, format: 'pdf' | 'png-zip' | 'project-zip',
-    fileName: string, artboardIds?: string[], scale?: 1 | 2) => {
-    await flushAllPendingSaves();
-    return callTool('app_export_project', { projectId: project.id, pageId: project.activePageId, format, fileName, artboardIds, scale });
-  }, [callTool, flushAllPendingSaves]);
+  const exportProjectFile = useCallback(async (project: DesignProject, format: 'pdf' | 'png-zip' | 'delivery-zip' | 'project-zip',
+    fileName: string, artboardIds?: string[], scale?: 1 | 2, paper?: PdfPaper) => {
+    if (!await saves.flush(project.id)) throw Error(t("Check the saved canvas before exporting."));
+    const current = projectRef.current;
+    if (current.id !== project.id || current.activePageId !== project.activePageId ||
+        (format === 'delivery-zip' && current.artboards !== project.artboards)) {
+      throw Error(t("The canvas changed before export. Review the artboards again."));
+    }
+    return callTool('app_export_project', { projectId: project.id, pageId: project.activePageId, revision: current.revision,
+      format, fileName, artboardIds, scale, paper });
+  }, [callTool, saves]);
 
   const handleExportArtboard = useCallback((board: ArtboardItem, format: ExportArtboardFormat, scale: 1 | 2 = 2) => {
     const mime = { png: 'image/png', pdf: 'application/pdf', 'html-zip': 'application/zip' }[format];
@@ -707,7 +750,9 @@ export default function McpApp() {
     async (text: string, formats?: ClipboardFormats): Promise<boolean> => {
       if (await writeBrowserClipboard(text, formats)) return true;
       try {
-        const res = await callTool('app_copy_clipboard', { text, ...formats });
+        // An SVG can be 32 MiB. Avoid sending identical bytes twice over the local bridge.
+        const payload = formats?.svg === text && !formats.html ? { text, svgFromText: true } : { text, ...formats };
+        const res = await callTool('app_copy_clipboard', payload);
         return Boolean((res?.structuredContent as { ok?: boolean } | undefined)?.ok);
       } catch {
         return false;
@@ -753,30 +798,39 @@ export default function McpApp() {
     return board ? projectThumbnail(board) : undefined;
   }, [callTool]);
 
-  const handleExportShare = useCallback((format: 'html' | 'zip') => {
+  const handleExportShare = useCallback((format: 'html' | 'review' | 'zip') => {
     const project = projectRef.current;
     const name = exportBaseName(project.canvasTitle || project.title);
-    if (format === 'html') return saveFile(name + '.html', 'text/html',
-      async () => new Blob([buildSharePreview(project)], { type: 'text/html' }),
-      () => callTool('app_export_artboard', { format: 'html', fileName: name + '.html', html: buildSharePreview(project) }));
-    return saveFile(name + '.zip', 'application/zip',
+    if (format !== 'zip') {
+      const html = buildSharePreview(project, format === 'review');
+      return saveFile(name + '.html', 'text/html',
+        async () => new Blob([html], { type: 'text/html' }),
+        () => callTool('app_export_artboard', { format: 'html', fileName: name + '.html', html }));
+    }
+    return saveFile(name + '-backup.zip', 'application/zip',
       async () => new Blob([Uint8Array.from(projectArchive(syncProjectPages(project)))], { type: 'application/zip' }),
-      () => exportProjectFile(project, 'project-zip', name));
+      () => exportProjectFile(project, 'project-zip', name + '-backup'));
   }, [saveFile, callTool, exportProjectFile]);
 
-  const handleExportBoards = useCallback((format: 'png' | 'pdf', boards: ArtboardItem[], scale: 1 | 2) => {
+  const handleExportBoards = useCallback((format: 'png' | 'pdf' | 'delivery', boards: ArtboardItem[], scale: 1 | 2, paper?: PdfPaper) => {
+    const project = projectRef.current;
+    if (format === 'delivery') {
+      const name = exportBaseName(project.canvasTitle || project.title) + '-delivery';
+      return saveFile(name + '.zip', 'application/zip',
+        async () => new Blob([Uint8Array.from(deliveryArchive(boards))], { type: 'application/zip' }),
+        () => exportProjectFile(project, 'delivery-zip', name, boards.map(b => b.id)));
+    }
     const archive = format === 'png' && boards.length > 1;
     const ext = archive ? 'zip' : format;
     const mime = archive ? 'application/zip' : format === 'png' ? 'image/png' : 'application/pdf';
-    const project = projectRef.current;
     const title = boards.length === 1 ? boards[0].title : project.canvasTitle || project.title;
     return saveFile(`${exportBaseName(title)}.${ext}`, mime, async () => {
       showToast(t("Preparing file…"), undefined, 30000);
-      const bytes = await renderBoardFiles(boards, format, board => renderBoard(board, format, scale), archive);
+      const bytes = await renderBoardFiles(boards, format, board => renderBoard(board, format, scale, undefined, paper), archive);
       return new Blob([Uint8Array.from(bytes)], { type: mime });
     }, () => boards.length === 1
-      ? exportBoard(boards[0], format, scale, 'file', title)
-      : exportProjectFile(project, archive ? 'png-zip' : 'pdf', title, boards.map(b => b.id), scale));
+      ? exportBoard(boards[0], format, scale, 'file', title, undefined, paper)
+      : exportProjectFile(project, archive ? 'png-zip' : 'pdf', title, boards.map(b => b.id), scale, paper));
   }, [saveFile, renderBoard, exportBoard, exportProjectFile, showToast]);
 
   const handleCopyPreviewLink = useCallback(async (address: string, token: string) => {
@@ -815,28 +869,41 @@ export default function McpApp() {
     }
   }, [callTool, handleCopyText, showToast]);
 
-  const handleSendCommentToAgent = useCallback(
-    async (cmt: CanvasComment) => {
-      const curProj = projectRef.current;
-      const ab = curProj.artboards.find((a) => a.id === cmt.artboardId);
-      const where = [
-        `projectId: ${curProj.id}`,
-        ab ? `artboardId: ${ab.id}（「${ab.title}」）` : '',
-        cmt.selector ? t("Element: {0} {1}{2}", cmt.tagName || '', cmt.selector, cmt.elementText ? `「${cmt.elementText.slice(0, 40)}」` : '') : '',
-      ]
-        .filter(Boolean)
-        .join(getLanguage() === 'en' ? ', ' : '，');
-      const ok = await sendMessageToHost(t("Please update the design using my Open Design comment ({0}).\n\n“{1}”", where, cmt.text));
-      if (ok) {
-        updateProject((prev) =>
-          prev.id === curProj.id
-            ? { ...prev, comments: prev.comments.map((c) => (c.id === cmt.id ? { ...c, resolved: true } : c)) }
-            : prev,
-        );
-      }
-    },
-    [sendMessageToHost, updateProject],
-  );
+  const handleHistory = useCallback<HistoryService>(async command => {
+    const id = projectRef.current.id;
+    if (!await saves.flush(id) || projectRef.current.id !== id) throw Error('Save pending');
+    const reply = await callTool('app_project_history', { projectId: id, command });
+    if (reply?.isError || !reply?.structuredContent || projectRef.current.id !== id) throw Error('Version unavailable');
+    const result = reply.structuredContent;
+    if (result.restored) await fetchBoardFromServer(id, false, true);
+    return result;
+  }, [callTool, saves, fetchBoardFromServer]);
+
+  const sendingComments = useRef(new Set<string>());
+  const handleSendCommentToAgent = useCallback<SendComments>(async request => {
+    const project = projectRef.current;
+    const items = Array.isArray(request) ? request : [{ pageId: project.activePageId!, comment: request }];
+    const key = (pageId: string, id: string) => JSON.stringify([project.id, pageId, id]);
+    const requested = new Map(items.map(item => [key(item.pageId, item.comment.id), item.comment]));
+    if (!items.length || items.some(({ comment: c, pageId }) =>
+      c.resolved || c.delivery === 'review' || sendingComments.current.has(key(pageId, c.id)))) return false;
+    for (const id of requested.keys()) sendingComments.current.add(id);
+    try {
+      const ok = await sendMessageToHost(commentRequest(project, items));
+      if (projectRef.current.id !== project.id) return ok;
+      // A host receipt is not a design decision. An edited or reattached comment
+      // and a faster assistant reply always take precedence over this receipt.
+      updateProject(prev => changeComments(prev, ({ pageId, comment: c }) => {
+        const original = requested.get(key(pageId, c.id));
+        if (!original || c.resolved || c.delivery === 'review' || c.text !== original.text ||
+            c.artboardId !== original.artboardId || c.layerId !== original.layerId || c.selector !== original.selector) return c;
+        return { ...c, delivery: ok ? 'sent' : 'failed' };
+      }));
+      return ok;
+    } finally {
+      for (const id of requested.keys()) sendingComments.current.delete(id);
+    }
+  }, [sendMessageToHost, updateProject]);
 
   const openInHost = window.parent !== window && !window.__DC_BRIDGE__ ? openLinkInHost : undefined;
   async function prepareUpdate(version: string) {
@@ -866,6 +933,8 @@ export default function McpApp() {
         project={project}
         browserUrl={browserUrl}
         projectList={projectList}
+        chatProjectId={connection === 'host' ? chatProjectId : undefined}
+        onLinkProject={linkingProject ? undefined : linkProject}
         readProjectThumbnail={readProjectThumbnail}
         onCopyPreviewLink={handleCopyPreviewLink}
         onSelectProjectId={handleSelectProjectId}
@@ -877,6 +946,7 @@ export default function McpApp() {
         onSelectArtboard={setSelectedArtboardId}
         onReplaceProject={updateProject}
         onExportArtboard={handleExportArtboard}
+        previewTools={previewTools}
         onExportBoards={handleExportBoards}
         onExportShare={handleExportShare}
         onOpenFeedback={() => setFeedbackOpen(true)}
@@ -884,8 +954,9 @@ export default function McpApp() {
         onCopyImage={handleCopyImage}
         onCopyText={handleCopyText}
         onSendCommentToAgent={handleSendCommentToAgent}
+        onHistory={handleHistory}
         onShowToast={(msg, durationMs) => showToast(msg, undefined, durationMs)}
-        historyResetKey={historyResetKey}
+        historyReset={historyReset}
         onViewStateChange={handleViewStateChange}
         onToggleFullscreen={canFullscreen ? handleToggleFullscreen : undefined}
         isFullscreen={displayMode === 'fullscreen'}
@@ -900,15 +971,7 @@ export default function McpApp() {
                 ? t("Ask your assistant to design a page in chat to open this canvas.")
                 : t("Describe a design in chat to see it here, or start with a blank canvas.")}
             </p>
-            {connection !== 'offline' && (
-              <button
-                type="button"
-                onClick={handleCreateProject}
-                className="mt-1 h-9 px-4 rounded-lg bg-[#141413] text-[#FAF9F5] text-[13px] font-medium cursor-pointer hover:bg-[#2A2A28]"
-              >
-                {t("New canvas")}
-              </button>
-            )}
+            {connection !== 'offline' && <StartProject onCreate={handleCreateProject} />}
             {projectList.length > 0 && <select value="" aria-label={t("Open existing canvas")}
               onChange={event => handleSelectProjectId(event.target.value)}
               className="max-w-full rounded-lg border bg-white px-2 py-1.5 text-[13px]">
@@ -922,7 +985,28 @@ export default function McpApp() {
         </div>
       )}
 
-      {disconnected && (
+      {saveStatus?.state === 'failed' ? (
+        <div role="alert" data-save="failed" className="absolute bottom-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-xl bg-white border border-[#F4D5CA] px-3 py-2 text-xs text-[#912F1B] shadow-md w-max max-w-[94vw]">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{saveStatus.cached
+            ? t("Unsaved changes in {0}. Retrying automatically.", saveStatus.title)
+            : t("Unsaved changes in {0}. Keep this window open while retrying.", saveStatus.title)}</span>
+          <button type="button" className="shrink-0 rounded-lg bg-[#912F1B] text-white px-2.5 py-1 cursor-pointer" onClick={() => void saves.flush(saveStatus.id)}>{t("Retry save")}</button>
+        </div>
+      ) : saveStatus && hasBoards && (
+        <span data-save={saveStatus.state} className="absolute bottom-2 left-3 pointer-events-none text-[11px] text-[#555550] bg-[#ECECEB]/90 rounded px-1">
+          {saveStatus.state === 'saving' ? t("Saving…") : t("Saved")}
+        </span>
+      )}
+
+      {recovered && (
+        <div role="status" data-recovery="" className="absolute top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-xl bg-white border border-black/10 px-3 py-2 text-xs shadow-md w-max max-w-[94vw]">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{t("Edits overlapped. Your changes were saved in {0}.", recovered.title)}</span>
+          <button type="button" className="shrink-0 underline cursor-pointer" onClick={() => { handleSelectProjectId(recovered.id); setRecovered(undefined); }}>{t("Open copy")}</button>
+          <button type="button" aria-label={t("Dismiss recovery notice")} className="shrink-0 cursor-pointer p-1" onClick={() => setRecovered(undefined)}>×</button>
+        </div>
+      )}
+
+      {disconnected && saveStatus?.state !== 'failed' && (
         <div
           role="status"
           className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#B42318] text-white text-[12px] font-medium shadow-lg max-w-[90vw] text-center"
@@ -931,12 +1015,12 @@ export default function McpApp() {
         </div>
       )}
 
-      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)}
+      <FeedbackDialog source={window.__DC_BRIDGE__?.localPreview ? 'lab' : installSource} open={feedbackOpen} onClose={() => setFeedbackOpen(false)}
         openInHost={openInHost} saveMarkdown={saveFeedback} />
 
       {toast && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#141413] text-[#FAF9F5] text-[12px] font-medium shadow-lg animate-fade-in flex items-center gap-2.5 max-w-[90vw]">
-          <span role="status" title={toast.msg} className="min-w-0 [overflow-wrap:anywhere]">{toast.msg}</span>
+        <div className="canvas-toast fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#141413] text-[#FAF9F5] text-[12px] font-medium shadow-lg animate-fade-in flex items-center gap-2.5 max-w-[90vw]">
+          <span role="status" title={toast.msg} className="min-w-0 max-h-[35dvh] overflow-y-auto whitespace-pre-line [overflow-wrap:anywhere]">{toast.msg}</span>
           {toast.actionLabel && toast.onAction && (
             <button
               onClick={() => {

@@ -4,12 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, ChildProcess } from 'node:child_process';
 import WebSocket from 'ws';
+import { paperSize, type PdfPaper } from '../src/utils/outputOptions';
 
 export interface RenderInput {
   html: string;
   width: number;
   height: number;
-  scale?: 1 | 2;
+  scale?: .5 | 1 | 2 | 4;
+  paper?: PdfPaper;
+  background?: string;
   selector?: string;
 }
 
@@ -128,7 +131,7 @@ export async function createChromeRenderer() {
       }
     }
 
-    const render = async (input: RenderInput, format: 'png' | 'pdf' | 'svg'): Promise<Buffer> => {
+    const render = async (input: RenderInput, format: 'png' | 'jpeg' | 'pdf' | 'svg'): Promise<Buffer> => {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       try {
         const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -137,6 +140,11 @@ export async function createChromeRenderer() {
         await call('Emulation.setDeviceMetricsOverride', { width: input.width, height: input.height, deviceScaleFactor: input.scale || 2, mobile: false });
         // Author scripts stay inert, and data: documents cannot read other local files.
         await call('Emulation.setScriptExecutionDisabled', { value: true });
+        // Copying artwork must not silently fetch its external images in a new browser.
+        if (format === 'svg') {
+          await call('Network.enable');
+          await call('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*', 'ftp://*'] });
+        }
         await navigate(sessionId, `data:text/html;base64,${Buffer.from(input.html).toString('base64')}`);
         const evaluate = async (expression: string) => {
           const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -146,17 +154,54 @@ export async function createChromeRenderer() {
         await evaluate('document.fonts.ready.then(() => true)');
         if (format === 'pdf') {
           await call('Emulation.setEmulatedMedia', { media: 'screen' });
-          const { data } = await call('Page.printToPDF', { printBackground: true, displayHeaderFooter: false, paperWidth: 8.2677, paperHeight: 11.6929, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0, preferCSSPageSize: false });
-          return Buffer.from(data, 'base64');
+          const paper = input.paper || 'a4';
+          const [paperWidth, paperHeight] = paperSize(paper, input);
+          const fixed = paper === 'artboard';
+          // Printing at the board's CSS viewport keeps typography selectable.
+          // For flowing paper, let Chromium paginate lines instead of slicing bitmaps.
+          const css = '@page{size:' + paperWidth + 'in ' + paperHeight + 'in!important;margin:0!important}' +
+            (fixed ? 'html,body{overflow:hidden!important}' : 'p,li{orphans:2;widows:2}img,tr,figure{break-inside:avoid}');
+          await evaluate(`(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.append(s);return true})()`);
+          // An explicit print break inside a fixed board must not push visible content
+          // onto a second page that will be discarded by the one-page export.
+          if (fixed) await evaluate(`(() => {
+            for (const el of document.querySelectorAll('body,body *')) {
+              for (const side of ['before', 'after', 'inside']) {
+                el.style?.setProperty('break-' + side, 'auto', 'important');
+              }
+            }
+            return true;
+          })()`);
+          const { data } = await call('Page.printToPDF', { printBackground: true, displayHeaderFooter: false,
+            paperWidth, paperHeight, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+            preferCSSPageSize: true, ...(fixed ? { pageRanges: '1' } : {}) });
+          if (!fixed) return Buffer.from(data, 'base64');
+          const { PDFDocument } = await import('pdf-lib');
+          const pdf = await PDFDocument.load(Buffer.from(data, 'base64'));
+          pdf.getPage(0).setSize(input.width * .75, input.height * .75);
+          return Buffer.from(await pdf.save());
         }
         const selector = input.selector || '';
         const snapshot = await evaluate(`(${exportSnapshot.toString()})(${JSON.stringify(selector)}, ${format === 'svg' ? serializeDomToSvg.toString() : 'null'})`);
         if (snapshot.error) throw new Error(snapshot.error);
-        if (format === 'svg') return Buffer.from(snapshot.svg);
-        if (selector) await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+        if (snapshot.svg) return Buffer.from(snapshot.svg);
+        if (selector || format === 'svg') {
+          const rgb = parseInt(input.background?.slice(1) || 'ffffff', 16);
+          const color = format === 'jpeg'
+            ? { r: (rgb >> 16) & 255, g: (rgb >> 8) & 255, b: rgb & 255, a: 1 }
+            : { r: 0, g: 0, b: 0, a: 0 };
+          await call('Emulation.setDefaultBackgroundColorOverride', { color });
+        }
         const clip = snapshot.rect;
         if (clip.width * clip.height * (input.scale || 2) ** 2 > 200_000_000) throw new Error('画板过大，请使用 PNG 1× 或 PDF 导出');
-        const { data } = await call('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
+        const { data } = await call('Page.captureScreenshot', { format: format === 'svg' ? 'png' : format,
+          ...(format === 'jpeg' && {quality: 94}), fromSurface: true, captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
+        if (format === 'svg') {
+          // Keep the CSS size. The embedded PNG contains device pixels at the requested scale.
+          const { width, height } = clip;
+          return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-dc-raster="full">` +
+            `<image width="${width}" height="${height}" href="data:image/png;base64,${data}"/></svg>`);
+        }
         return Buffer.from(data, 'base64');
       } finally {
         await send('Target.closeTarget', { targetId }).catch(() => {});
@@ -176,14 +221,49 @@ function exportSnapshot(selector: string, toSvg: typeof serializeDomToSvg | null
   const boxes = targets.map(target => target.getBoundingClientRect());
   const left = Math.min(...boxes.map(box => box.left));
   const top = Math.min(...boxes.map(box => box.top));
+  // Match the live SVG viewport. A decorative overhang on a fixed board
+  // can increase scrollWidth even when the browser clips it at the edge.
+  const root = document.documentElement;
+  const clipped = (axis: 'overflowX' | 'overflowY') =>
+    [root, document.body].some(el => /^(hidden|clip)$/.test(getComputedStyle(el)[axis]));
   const rect = selector
     ? { x: Math.max(0, left + scrollX), y: Math.max(0, top + scrollY),
         width: Math.max(...boxes.map(box => box.right)) - left, height: Math.max(...boxes.map(box => box.bottom)) - top }
-    : { x: 0, y: 0, width: Math.max(innerWidth, document.documentElement.scrollWidth), height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body.scrollHeight) };
+    : { x: 0, y: 0, width: clipped('overflowX') ? innerWidth : Math.max(innerWidth, root.scrollWidth),
+        height: clipped('overflowY') ? innerHeight : Math.max(innerHeight, root.scrollHeight, document.body.scrollHeight) };
   if (!rect.width || !rect.height) return { error: '所选元素没有可导出的尺寸' };
   if (toSvg) {
-    const svg = toSvg(targets, 1, selector ? undefined : rect);
-    return svg ? { rect, svg } : { error: '所选内容无法转换为矢量图，请使用 Copy as PNG' };
+    const visible = (element: Element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    if (selector && !targets.some(visible)) return { error: '所选元素没有可导出的尺寸' };
+    // A static render cannot recover runtime pixels or prove that remote resources loaded.
+    // Inspect only the selected subtree. Hidden items and unrelated siblings are not painted.
+    const missing = { error: '图片未能加载，请先嵌入图片或修复资源' };
+    const local = (url: string) => /^data:image\//i.test(url) || url.startsWith('#');
+    for (const node of document.querySelectorAll('*')) {
+      if (selector && !targets.some(target => target.contains(node))) continue;
+      if (!visible(node)) continue;
+      if (node.matches('input[type=password],input[type=file]')) {
+        return { error: '所选内容含密码或文件输入框，请排除这些控件后重试' };
+      }
+      if (node.matches('iframe,object,embed,canvas,video,audio')) {
+        return { error: '无法静态复制嵌入内容、画布或媒体，请先替换为图片' };
+      }
+      if (node instanceof HTMLImageElement && (!node.complete || !node.naturalWidth || !local(node.currentSrc))) return missing;
+      if (node instanceof HTMLInputElement && node.type === 'image' && !local(node.src)) return missing;
+      if (node instanceof SVGImageElement && !local(node.href.baseVal)) return missing;
+      if (node instanceof SVGUseElement && !node.href.baseVal.startsWith('#')) return missing;
+      for (const pseudo of [null, '::before', '::after']) {
+        const style = getComputedStyle(node, pseudo);
+        if (pseudo && (style.content === 'none' || style.content === 'normal')) continue;
+        for (const value of [style.backgroundImage, style.maskImage || '', style.content]) {
+          for (const match of value.matchAll(/url\(\s*["']?([^"')\s]+)/gi)) {
+            if (!local(match[1])) return missing;
+          }
+        }
+      }
+    }
+    const svg = toSvg(targets, 1, selector ? undefined : rect, undefined, true);
+    if (svg) return { rect, svg };
   }
   if (selector) {
     // Hide unrelated paint without removing layout boxes or changing inherited

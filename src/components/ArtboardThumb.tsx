@@ -7,6 +7,8 @@ import { DOMTreeNode, ElementRect, SelectedElementInfo } from '../types/design';
 import {
   ArtboardMode,
   type BoxResize,
+  type CommentTarget,
+  type CommentPosition,
   type ResizePhase,
   CopiedElement,
   FRAME_SANDBOX,
@@ -30,7 +32,7 @@ export interface ArtboardLiveActions {
   updateText: (text: string) => void;
   updateAttribute: (attr: string, value: string | null) => void;
   replaceOuterHtml: (snippet: string) => void;
-  selectBySelector: (selector: string, toggle?: boolean) => void;
+  selectBySelector: (selector: string | string[], toggle?: boolean) => void;
   selectParent: () => void;
   selectSiblings: () => void;
   duplicateSelected: () => void;
@@ -67,10 +69,13 @@ interface ArtboardThumbProps {
   onSelectInnerElement?: (info: SelectedElementInfo | null) => void;
   onTheme?: (theme: ArtboardTheme) => void;
   onDomTreeChange?: (tree: DOMTreeNode[]) => void;
-  onHtmlEdited?: (nextHtml: string, editGroup?: number) => void;
+  commentTargets?: CommentTarget[];
+  onCommentPositions?: (positions: CommentPosition[]) => void;
+  onHtmlEdited?: (nextHtml: string, editGroup: number | undefined, positions: CommentPosition[]) => void;
   onNavigateArtboard?: (artboardId: string) => void;
   onSelectBackground?: () => void;
   onClipboardPaste?: (data: ExternalClipboardData) => void;
+  onVisibleText?: (runs: import('../utils/artboardFrame').VisibleText[]) => void;
   actionsRef?: React.MutableRefObject<ArtboardLiveActions | null>;
 }
 
@@ -127,9 +132,12 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
   interactive = true,
   onElementContextMenu,
   onClipboardPaste,
+  onVisibleText,
   onSelectBackground,
   onSelectInnerElement,
   onDomTreeChange,
+  commentTargets,
+  onCommentPositions,
   onTheme,
   onHtmlEdited,
   onNavigateArtboard,
@@ -162,6 +170,10 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
   const virtualHeight = Math.round(height / scale);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const reportPositions = useRef(onCommentPositions);
+  const reportText = useRef(onVisibleText);
+  reportText.current = onVisibleText;
+  reportPositions.current = onCommentPositions;
 
   const callbacksRef = useRef({ onSelectInnerElement, onDomTreeChange, onTheme, onHtmlEdited, onNavigateArtboard, onElementContextMenu, onClipboardPaste, onSelectBackground });
   callbacksRef.current = { onSelectInnerElement, onDomTreeChange, onTheme, onHtmlEdited, onNavigateArtboard, onElementContextMenu, onClipboardPaste, onSelectBackground };
@@ -200,6 +212,7 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
       const iframe = iframeRef.current;
       const outer = outerRef.current;
       if (!iframe || !outer) return;
+      if (d.kind === 'keydown' && document.activeElement !== iframe) return;
       const r = iframe.getBoundingClientRect();
       const k = iframe.offsetWidth > 0 ? r.width / iframe.offsetWidth : 1;
       let x = r.left + d.clientX * k, y = r.top + d.clientY * k;
@@ -270,8 +283,14 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
       if (!d || typeof d !== 'object' || d.dc !== load.id) return;
       const cb = callbacksRef.current;
       switch (d.type) {
+        case 'visibleText':
+          if (load.mode === 'inspect') reportText.current?.(d.runs);
+          return;
         case 'renderedSvg':
           if (!load.play) svgRequests.current.get(d.request)?.(d.svg);
+          return;
+        case 'commentPositions':
+          if (!load.play) reportPositions.current?.(d.positions);
           return;
         case 'restored':
           if (!load.play) {
@@ -293,7 +312,7 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
           if (!load.play) cb.onSelectBackground?.();
           return;
         case 'pasteClipboard':
-          if (!load.play) cb.onClipboardPaste?.(d.data);
+          if (!load.play && document.activeElement === iframe) cb.onClipboardPaste?.(d.data);
           return;
         case 'editsSettled': {
           if (d.request === load.settleRequest) {
@@ -376,7 +395,7 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
           load.html = next;
           cb.onDomTreeChange?.(d.tree as DOMTreeNode[]);
           emitSelection(d.info);
-          cb.onHtmlEdited?.(next, d.editGroup);
+          cb.onHtmlEdited?.(next, d.editGroup, d.positions);
           return;
         }
       }
@@ -438,6 +457,16 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
     }
   }, [html, mode, reloadNonce, historyVersion, send]);
 
+  // No comment text or identifiers are sent to a playing document.
+  const watchKey = JSON.stringify(commentTargets ?? []);
+  const readText = !!onVisibleText;
+  useEffect(() => {
+    if (readText && mode === 'inspect') send({ type: 'readText' });
+  }, [readText, html, mode, width, height, reloadNonce, send]);
+  useEffect(() => {
+    if (mode !== 'play' && commentTargets) send({ type: 'watchComments', targets: commentTargets });
+  }, [html, mode, reloadNonce, watchKey, send]);
+
   // The insertion and artboard HTML arrive in the same render. A freshly loaded
   // iframe restores the requested selection when ready; a live frame can select now.
   useEffect(() => {
@@ -487,7 +516,7 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
           svgRequests.current.delete(request);
           resolve(svg);
         };
-        const timer = window.setTimeout(() => finish(null), 5000);
+        const timer = window.setTimeout(() => finish(null), 10000);
         svgRequests.current.set(request, finish);
         send({ type: 'renderSvg', request, wholeBoard });
       }),
@@ -517,6 +546,16 @@ export const ArtboardThumb: React.FC<ArtboardThumbProps> = ({
   return (
     <div
       ref={outerRef}
+      onContextMenu={event => {
+        // As with first drag, Chrome may deliver the initial hit to the iframe tag.
+        const frame = iframeRef.current;
+        if (!frame || !interactive || mode !== 'inspect' || event.target !== frame || !event.nativeEvent.isTrusted) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = frame.getBoundingClientRect();
+        send({ type:'inspectPoint', menu:true, x:(event.clientX-rect.x)*frame.offsetWidth/rect.width,
+          y:(event.clientY-rect.y)*frame.offsetHeight/rect.height });
+      }}
       onPointerDown={event => {
         const frame = iframeRef.current;
         if (!frame || event.button !== 0 || event.shiftKey) {

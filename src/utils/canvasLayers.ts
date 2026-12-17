@@ -4,6 +4,10 @@ import { lineCaps } from './lineGeometry';
 
 type LayerPage = Pick<CanvasPage, 'artboards' | 'headings' | 'shapes' | 'stickyNotes'>;
 
+export function foldedLayers(page: Pick<CanvasPage, 'headings'>) {
+  return new Set(page.headings.flatMap(h => h.collapsed ? h.sectionMembers ?? [] : []));
+}
+
 export function canvasLayers(page: LayerPage): CopiedObject[] {
   const layers: CopiedObject[] = [
     ...page.artboards.filter(item => !item.hidden).map(data => ({ kind: 'artboard' as const, data })),
@@ -11,7 +15,9 @@ export function canvasLayers(page: LayerPage): CopiedObject[] {
     ...(page.shapes ?? []).map(data => ({ kind: 'shape' as const, data })),
     ...page.stickyNotes.map(data => ({ kind: 'sticky' as const, data })),
   ];
-  return layers.sort((a, b) => (a.data.stackOrder ?? Infinity) - (b.data.stackOrder ?? Infinity) || 0);
+  const folded = foldedLayers(page);
+  return layers.filter(item => !folded.has(item.data.id))
+    .sort((a, b) => (a.data.stackOrder ?? Infinity) - (b.data.stackOrder ?? Infinity) || 0);
 }
 
 export function patchLayers<T extends LayerPage>(page: T, changes: Map<string, Record<string, unknown>>): T {

@@ -1,4 +1,4 @@
-import { CanvasPage, DesignProject } from '../types/design';
+import { CanvasComment, CanvasPage, DesignProject } from '../types/design';
 
 /**
  * Ensures a DesignProject always exposes a consistent CanvasPage[] array while keeping
@@ -52,8 +52,31 @@ export function projectThumbnail(project: DesignProject) {
   return pages.flatMap(page => page.artboards).find(board => !board.hidden);
 }
 
+export function commentTarget(page: CanvasPage, c: CanvasComment) {
+  if (c.artboardId) return page.artboards.find(board => board.id === c.artboardId);
+  if (c.layerId) return page.stickyNotes.find(note => note.id === c.layerId) ??
+    page.headings.find(heading => heading.id === c.layerId) ?? page.shapes?.find(shape => shape.id === c.layerId);
+}
+
+// Legacy pins have only absolute coordinates. Derive their offsets before the first
+// move. Keep the last canvas position usable after a deletion or in an older client.
+function anchorComments(page: CanvasPage) {
+  if (!page.comments?.length) return page;
+  const comments = page.comments.map(c => {
+    const target = commentTarget(page, c);
+    if (!target) return c;
+    const offset = c.offset ?? {
+      x: c.canvasX === undefined ? 0 : c.canvasX - target.x,
+      y: c.canvasY === undefined ? 0 : c.canvasY - target.y,
+    };
+    const canvasX = target.x + offset.x, canvasY = target.y + offset.y;
+    return c.offset && c.canvasX === canvasX && c.canvasY === canvasY ? c : { ...c, offset, canvasX, canvasY };
+  });
+  return comments.every((c, i) => c === page.comments[i]) ? page : { ...page, comments };
+}
+
 export function syncProjectPages(project: DesignProject): DesignProject {
-  const pages = getProjectPages(project);
+  const pages = getProjectPages(project).map(anchorComments);
   const activePageId =
     project.activePageId && pages.some((p) => p.id === project.activePageId)
       ? project.activePageId
